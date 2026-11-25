@@ -225,18 +225,41 @@ describe('VP-006 provided cache and auth transition races', () => {
     let exiting: Promise<void> | undefined;
     act(() => {
       if (mode === 'logout') exiting = auth.logout();
-      else window.dispatchEvent(new CustomEvent('vecto-auth-error'));
+      else window.dispatchEvent(new CustomEvent('vecto-auth-error', { detail: { status: 401, token: 'synthetic-A' } }));
     });
     expect(auth.isAuthenticated).toBe(false);
     expect(client.getQueryCache().getAll()).toHaveLength(0);
     expect(closeAllSSE).toHaveBeenCalled();
     expect(unusedClient.getQueryData(['sentinel'])).toBe('untouched');
+    if (mode === 'auth-error') {
+      expect(fetch).not.toHaveBeenCalled();
+      expect(localStorage.getItem(STORAGE_KEYS.PENDING_LOGOUT_TOKEN)).toBeNull();
+    }
     act(() => auth.completeLogin(fixture('B')));
     client.setQueryData(['late'], 'B');
     await act(async () => { late.resolve('A'); logoutReply.resolve(response({})); await query; await exiting; });
     expect(auth.user?.userId).toBe('B');
     expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBe('synthetic-B');
     expect(client.getQueryData(['late'])).toBe('B');
+  });
+  it('keeps the current account on unscoped, stale or non-401 auth events', () => {
+    mount();
+    act(() => auth.completeLogin(fixture('B')));
+    for (const detail of [undefined, { status: 401, token: 'synthetic-A' }, { status: 503, token: 'synthetic-B' }]) {
+      act(() => { window.dispatchEvent(new CustomEvent('vecto-auth-error', { detail })); });
+    }
+    expect(auth.user?.userId).toBe('B');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('keeps a fresh login from racing a saved credential before its storage event arrives', async () => {
+    mount(); await flush();
+    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'synthetic-B');
+    await act(async () => {
+      expect((await auth.login({ email: 'A@example.invalid', password: 'synthetic-only' })).success).toBe(false);
+      expect((await auth.loginWithGoogle('synthetic-code', 'synthetic-state')).success).toBe(false);
+    });
+    expect(auth.pendingLoginCount).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
   });
   it.each([200, 401])('ignores a late account-A /me response (%s) after account B signs in', async status => {
     const late = deferred<Response>();
@@ -272,14 +295,15 @@ describe('VP-006 provided cache and auth transition races', () => {
 });
 
 describe('returning to a saved session', () => {
-  function mountSavedRoute(home = false) {
+  function mountSavedRoute(entry = '/co-pilot/strategy') {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
     clients.push(client);
     render(<QueryClientProvider client={client}><AuthProvider><Probe />
-      <MemoryRouter initialEntries={[home ? '/' : '/co-pilot/strategy']}><Routes>
+      <MemoryRouter initialEntries={[entry]}><Routes>
         <Route path="/" element={<AuthRedirect />} />
         <Route path="/co-pilot/strategy" element={<ProtectedRoute><p>Saved Strategy fixture</p></ProtectedRoute>} />
-        <Route path="/auth/sign-in" element={<p>Sign in fixture</p>} />
+        <Route path="/co-pilot/coach" element={<ProtectedRoute><p>Saved Coach fixture</p></ProtectedRoute>} />
+        <Route path="/auth/sign-in" element={<SignInPage />} />
       </Routes></MemoryRouter>
     </AuthProvider></QueryClientProvider>);
     return client;
@@ -287,19 +311,39 @@ describe('returning to a saved session', () => {
   const savedIdentity = { ...fixture('A'), sessionId: 'session-A',
     profile: { id: 'profile-A', userId: 'A' } };
 
-  it.each([false, true])('keeps a saved token during temporary verification failure and retries the same session (home=%s)', async home => {
+  it('keeps the form mounted during a stalled check and can restore the requested driver page after timeout', async () => {
+    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'synthetic-A');
+    jest.mocked(fetch).mockImplementationOnce((_url, options) => new Promise((_resolve, reject) => {
+      options!.signal!.addEventListener('abort', () => reject(new DOMException('Timed out', 'AbortError')), { once: true });
+    })).mockResolvedValueOnce(response(savedIdentity));
+    mountSavedRoute('/co-pilot/coach'); await flush();
+    const email = screen.getByLabelText('Email');
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
+    expect(screen.queryByText('Saved Coach fixture')).not.toBeInTheDocument();
+    fireEvent.change(email, { target: { value: 'driver@example.invalid' } });
+    await act(async () => { jest.advanceTimersByTime(15000); });
+    expect(screen.getByLabelText('Email')).toBe(email);
+    expect(email).toHaveValue('driver@example.invalid');
+    expect(screen.getByRole('button', { name: 'Sign out of saved account' })).toBeEnabled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue saved sign-in' })); });
+    expect(screen.getByText('Saved Coach fixture')).toBeInTheDocument();
+    expect(jest.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([API_ROUTES.AUTH.ME, API_ROUTES.AUTH.ME]);
+  });
+
+  it.each(['/co-pilot/strategy', '/', '/auth/sign-in'])('shows the sign-in form at %s and can resume the same saved session', async entry => {
     localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'synthetic-A');
     sessionStorage.setItem(SESSION_KEYS.SNAPSHOT, 'same-snapshot');
     localStorage.setItem(STORAGE_KEYS.PERSISTENT_STRATEGY, 'same-strategy');
     jest.mocked(fetch).mockResolvedValueOnce(response({}, 503)).mockResolvedValueOnce(response(savedIdentity));
-    mountSavedRoute(home); await flush();
-    expect(screen.queryByText('Sign in fixture')).not.toBeInTheDocument();
+    mountSavedRoute(entry); await flush();
+    expect(screen.getByLabelText('Email')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
     expect(screen.queryByText('Saved Strategy fixture')).not.toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(/connection/i);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(auth.isAuthenticated).toBe(false);
     expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBe('synthetic-A');
     expect(sessionStorage.getItem(SESSION_KEYS.SNAPSHOT)).toBe('same-snapshot');
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue saved sign-in' })); });
     expect(screen.getByText('Saved Strategy fixture')).toBeInTheDocument();
     expect(auth.sessionId).toBe('session-A');
     expect(localStorage.getItem(STORAGE_KEYS.PERSISTENT_STRATEGY)).toBe('same-strategy');
@@ -316,7 +360,7 @@ describe('returning to a saved session', () => {
     jest.mocked(fetch).mockRejectedValueOnce(new TypeError('Synthetic offline connection'))
       .mockResolvedValueOnce(response(savedIdentity));
     mountSavedRoute(); await flush();
-    expect(screen.queryByText('Sign in fixture')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeVisible();
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(screen.getByText('Saved Strategy fixture')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -346,7 +390,7 @@ describe('returning to a saved session', () => {
     sessionStorage.setItem(SESSION_KEYS.SNAPSHOT, 'old-snapshot');
     jest.mocked(fetch).mockResolvedValue(response({ error: 'session_expired' }, 401));
     mountSavedRoute(); await flush();
-    expect(screen.getByText('Sign in fixture')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBeNull();
     expect(sessionStorage.getItem(SESSION_KEYS.SNAPSHOT)).toBeNull();
@@ -357,7 +401,7 @@ describe('returning to a saved session', () => {
     const retry = deferred<Response>();
     jest.mocked(fetch).mockResolvedValueOnce(response({}, 503)).mockReturnValueOnce(retry.promise);
     const client = mountSavedRoute(); await flush();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue saved sign-in' })); });
     act(() => auth.completeLogin({ ...fixture('B'), sessionId: 'session-B' }));
     client.setQueryData(['private'], 'B-data');
     await act(async () => { retry.resolve(response({ error: 'session_expired' }, 401)); });
@@ -380,7 +424,7 @@ describe('sign-in entry preserves existing sessions', () => {
     </AuthProvider></QueryClientProvider>);
   }
 
-  it('retries a saved session instead of offering a replacement login after a temporary check failure', async () => {
+  it('can resume from the sign-in form after a temporary check failure', async () => {
     localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'synthetic-A');
     sessionStorage.setItem(SESSION_KEYS.SNAPSHOT, 'same-snapshot');
     localStorage.setItem(STORAGE_KEYS.PERSISTENT_STRATEGY, 'same-strategy');
@@ -388,9 +432,8 @@ describe('sign-in entry preserves existing sessions', () => {
       ...fixture('A'), sessionId: 'session-A', profile: { id: 'profile-A', userId: 'A' },
     }));
     mountSignIn(); await flush();
-    expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(/check your saved session/i);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue saved sign-in' })); });
     expect(screen.getByText('Existing Strategy fixture')).toBeInTheDocument();
     expect(auth.sessionId).toBe('session-A');
     expect(sessionStorage.getItem(SESSION_KEYS.SNAPSHOT)).toBe('same-snapshot');

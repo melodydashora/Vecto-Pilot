@@ -21,7 +21,7 @@
     "mcp:stdio": "node mcp-server.js --stdio",
     "test": "npm run test:unit && npm run test:node && npm run test:offers:api && npm run test:feedback:api && npm run test:client && npm run test:client:harness && npm run test:startup && npm run test:e2e",
     "test:unit": "NODE_OPTIONS='--experimental-vm-modules' jest tests/ --verbose",
-    "test:node": "node --test tests/briefing/*.node.test.mjs",
+    "test:node": "node --experimental-vm-modules --test tests/briefing/*.node.test.mjs tests/offers/*.node.test.mjs",
     "test:offers:api": "NODE_OPTIONS='--experimental-vm-modules' jest -c tests/offers/jest.api.config.cjs --runInBand",
     "test:feedback:api": "NODE_OPTIONS='--experimental-vm-modules' jest -c tests/feedback/jest.api.config.cjs --runInBand",
     "test:startup": "python3 -m unittest discover -s tests/startup -p 'test_*.py' -v",

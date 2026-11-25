@@ -30,6 +30,7 @@ import { subscribeBriefingReady } from '@/utils/co-pilot-helpers';
 import type { PipelinePhase } from '@/types/co-pilot';
 import { API_ROUTES, QUERY_KEYS } from '@/constants/apiRoutes';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
+import { handleRequestAuthFailure } from '@/lib/session-auth';
 
 interface BriefingQueriesOptions {
   snapshotId: string | null;
@@ -62,18 +63,14 @@ let coolingOffSnapshotId: string | null = null;
 let coolingOffTimeoutId: ReturnType<typeof setTimeout> | null = null;
 const OWNERSHIP_ERROR_COOLDOWN_MS = 60000;
 let lastOwnershipErrorTime = 0;
-let lastAuthErrorTime = 0;
-const AUTH_ERROR_COOLDOWN_MS = 5000;
 
-function dispatchAuthError(errorType: string) {
-  const now = Date.now();
-  if (now - lastAuthErrorTime < AUTH_ERROR_COOLDOWN_MS) {
-    console.warn(`[BriefingQuery] 🔐 Auth error: ${errorType} - SKIPPED (cooldown active)`);
-    return;
-  }
-  lastAuthErrorTime = now;
-  console.error(`[BriefingQuery] 🔐 Auth error: ${errorType} - dispatching logout`);
-  window.dispatchEvent(new CustomEvent('vecto-auth-error', { detail: { error: errorType } }));
+async function handleBriefingUnauthorized(response: Response, token: string, signal: AbortSignal) {
+  let reason: string | undefined;
+  try {
+    const body = await response.json();
+    if (typeof body?.error === 'string' && body.error) reason = body.error;
+  } catch { /* A 401 can arrive without a JSON body. */ }
+  if (!signal.aborted) handleRequestAuthFailure(response.status, token, reason);
 }
 
 function dispatchSnapshotOwnershipError(failedSnapshotId?: string) {
@@ -105,7 +102,6 @@ if (typeof window !== 'undefined') {
     isInCoolingOff = false;
     coolingOffSnapshotId = null;
     if (coolingOffTimeoutId) { clearTimeout(coolingOffTimeoutId); coolingOffTimeoutId = null; }
-    lastAuthErrorTime = 0;
     lastOwnershipErrorTime = 0;
   });
 }
@@ -295,11 +291,7 @@ export function useBriefingQueries({
 
       if (!response.ok) {
         if (response.status === 401) {
-          try {
-            const errorBody = await response.json();
-            if (!isCurrent()) return staleResponse();
-            dispatchAuthError(errorBody?.error || 'unauthorized');
-          } catch { if (isCurrent()) dispatchAuthError('unauthorized'); }
+          await handleBriefingUnauthorized(response, requestToken, signal);
           return { snapshot_id: snapshotId, briefing: {} as any, created_at: '', updated_at: '', generated_at: '', _authError: true };
         }
         if (response.status === 404) {
@@ -511,11 +503,7 @@ export function useActiveEventsQuery(snapshotId: string | null) {
       if (!isCurrent()) return staleResponse();
       if (!response.ok) {
         if (response.status === 401) {
-          try {
-            const errorBody = await response.json();
-            if (!isCurrent()) return staleResponse();
-            dispatchAuthError(errorBody?.error || 'unauthorized');
-          } catch { if (isCurrent()) dispatchAuthError('unauthorized'); }
+          await handleBriefingUnauthorized(response, requestToken, signal);
           return { events: [], _authError: true };
         }
         if (response.status === 404) {

@@ -50,6 +50,28 @@ afterEach(() => {
 });
 
 describe('recovering the exact committed login', () => {
+  it('keeps an ordinary password submission on the form and offers recovery inline only after an interruption', async () => {
+    const original = deferred<Response>();
+    jest.mocked(fetch).mockReturnValueOnce(original.promise);
+    mount(); await flush();
+    const email = screen.getByLabelText('Email');
+    fireEvent.change(email, { target: { value: 'A@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'synthetic-only' } });
+    const form = screen.getByRole('button', { name: 'Sign In' }).closest('form')!;
+    await act(async () => { fireEvent.submit(form); });
+    expect(screen.getByLabelText('Email')).toBe(email);
+    expect(screen.getByRole('button', { name: /Signing in/i })).toBeDisabled();
+    expect(screen.queryByText('Check your sign-in')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel sign-in' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Google/ })).toBeDisabled();
+    await act(async () => { fireEvent.submit(form); original.resolve(response(503)); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Email')).toBe(email);
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not confirm your sign-in/i);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
+  });
+
   it.each(['network', 'server', 'malformed'])('persists proof before password POST and recovers a %s loss without sending the password again', async failure => {
     let sentProof = '';
     jest.mocked(fetch).mockImplementationOnce(async (url, options) => {
@@ -67,7 +89,8 @@ describe('recovering the exact committed login', () => {
     await act(async () => { expect((await auth.login({ email: 'A@example.invalid', password: 'synthetic-password' })).success).toBe(false); });
     expect(auth.pendingLoginCount).toBe(1);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Google/ })).toBeDisabled();
     jest.mocked(fetch).mockResolvedValueOnce(response(200, fixture()));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
     expect(auth.sessionId).toBe('session-A');
@@ -98,9 +121,12 @@ describe('recovering the exact committed login', () => {
   it('an expired attempt clears only its own durable record and permits a fresh sign-in', async () => {
     createLoginAttempt('password'); mount(); await flush();
     jest.mocked(fetch).mockResolvedValueOnce(response(410, { message: 'This sign-in expired.' }));
-    await act(async () => { await auth.recoverLogin(); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
     expect(auth.pendingLoginCount).toBe(0);
-    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('This sign-in expired.');
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'B@example.invalid' } });
+    expect(screen.queryByText('This sign-in expired.')).not.toBeInTheDocument();
     expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBeNull();
   });
 
@@ -129,18 +155,27 @@ describe('recovering the exact committed login', () => {
   });
 
   it('cancelling an in-flight original login prevents its late successful response from reviving auth', async () => {
-    const original = deferred<Response>();
+    const original = deferred<Response>(), next = deferred<Response>();
     jest.mocked(fetch).mockImplementation(url => url === API_ROUTES.AUTH.LOGIN
       ? original.promise : Promise.resolve(response(200, { ok: true })));
     mount(); await flush();
-    let login!: ReturnType<typeof auth.login>;
-    act(() => { login = auth.login({ email: 'A@example.invalid', password: 'synthetic-only' }); });
-    await flush();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'A@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'synthetic-only' } });
+    const form = screen.getByRole('button', { name: 'Sign In' }).closest('form')!;
+    await act(async () => { fireEvent.submit(form); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel sign-in' })); });
     expect(listLoginAttempts()).toHaveLength(0);
-    await act(async () => { original.resolve(response(200, fixture())); await login; });
+    expect(screen.getByRole('status')).toHaveTextContent('Sign-in cancelled.');
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
+    jest.mocked(fetch).mockReturnValueOnce(next.promise);
+    await act(async () => { fireEvent.submit(form); });
+    await act(async () => { original.resolve(response(200, fixture())); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Signing in/i })).toBeDisabled();
     expect(auth.isAuthenticated).toBe(false);
     expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBeNull();
+    await act(async () => { next.resolve(response(200, fixture('B'))); });
+    expect(auth.user?.userId).toBe('B');
   });
 
   it('a cancellation from another tab fences an already-produced successful recovery response', async () => {

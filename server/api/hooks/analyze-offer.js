@@ -62,6 +62,8 @@ import { offerHookLimiter } from '../../middleware/rate-limit.js';
 // 2026-08-17 (race/duplicate review): idempotency for double fires + bounded memos for
 // the Google lookups an airport queue repeats verbatim ("Terminal B…" every offer).
 import { requestFingerprint, createRequestDedup, createTtlMemo, DEFAULT_DEDUP_TTL_MS } from '../../lib/offers/request-dedup.js';
+import { createOfferAttemptAudit } from '../../lib/offers/attempt-audit.js';
+import { tagLog } from '../../logger/workflow.js';
 
 // Auth model (2026-08-11, auth-hardening Item 7 partially closed): Siri
 // Shortcuts can't send JWTs, so identity here is the per-user shortcut token
@@ -275,6 +277,9 @@ const upload = multer({
 router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (req, res) => {
   const startTime = Date.now();
   let dedupClaim = null; // { settle, fail } once this request owns its fingerprint
+  // Counts begin after upload parsing and rate limiting, not at the network edge.
+  const audit = createOfferAttemptAudit({ write: line => tagLog(['HOOKS'], line) });
+  audit.record('received');
 
   try {
     // 2026-02-17: Normalize input from either JSON body or multipart form fields
@@ -346,13 +351,17 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     const shortcutSystem = normalizeShortcutSystem(
       req.get('x-shortcut-system') ?? offerBody.shortcut_system ?? req.query?.shortcut_system,
     );
+    audit.set({ input_mode: image ? (text ? 'mixed' : 'vision') : text ? 'text' : null });
+    audit.observeText(text);
 
     if (!text && !image) {
+      audit.record('error', { reason_kind: 'missing_payload', http_status: 400 });
       return res.status(400).json({ error: 'Missing text or image payload' });
     }
     const suppliedCoordinates = latitude !== undefined || longitude !== undefined;
     const offerCoordinates = normalizeCoordinates(latitude, longitude);
     if (suppliedCoordinates && !offerCoordinates) {
+      audit.record('error', { reason_kind: 'invalid_coordinates', http_status: 400 });
       return res.status(400).json({
         success: false, decision: 'NO DATA', reason: 'Invalid coordinates',
         reason_kind: 'invalid_coordinates', personal_rules_verified: false,
@@ -370,7 +379,10 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     // (review: the documented test-before-you-drive loop re-sends the same card after a
     // rules edit).
     const { ruleset, userId, version: rulesetVersion, hash: rulesetHash, status: rulesStatus, selectedServices = null } = await resolveRuleset(shortcutToken);
+    audit.owner(userId);
+    audit.record('identity');
     if (shortcutToken && (!ruleset || !userId)) {
+      audit.record('error', { reason_kind: 'rules_unavailable', decision: 'NO DATA', http_status: 200 });
       return res.json({
         success: false, decision: 'NO DATA', reason: 'Personal rules unavailable',
         personal_rules_verified: false, ruleset_version: null, analyzed_at: new Date().toISOString(),
@@ -399,6 +411,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     const requestHash = (typeof text === 'string' || typeof image === 'string')
       ? requestFingerprint({ identity: `${shortcutToken || device_id || req.ip || 'unknown'}|${rulesetHash || 'default'}|${JSON.stringify(selectedServices)}`, text, image })
       : null;
+    audit.set({ request_hash: requestHash });
     try {
       let claim = requestHash ? requestDedup.claim(requestHash) : null;
       if (claim?.hit) {
@@ -411,17 +424,21 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
           clearTimeout(joinTimer);
           const responseTimeMs = Date.now() - startTime;
           console.log(`[HOOKS] Duplicate request from ${device_id || 'anonymous'} (${source}) — identical payload ${Math.round(claim.ageMs / 1000)}s after the first; replaying its answer (${first.decision}), Phase 1/2 skipped`);
+          // No parsing occurred on this attempt; its product remains unknown.
+          audit.record('dedup_replay', { decision: first.decision, duplicate_age_ms: claim.ageMs, http_status: 200 });
           return res.json({ ...first, response_time_ms: responseTimeMs, duplicate: true });
         } catch (joinErr) {
           clearTimeout(joinTimer);
           // The original failed or is hung — compute fresh (and own the key if it is free).
           console.warn(`[HOOKS] Duplicate request could not replay (${joinErr.message}) — analyzing fresh`);
+          audit.record('dedup_retry');
           claim = requestDedup.claim(requestHash);
         }
       }
       if (claim && !claim.hit) dedupClaim = claim;
     } catch (dedupErr) {
       console.warn(`[HOOKS] Idempotency gate error (${dedupErr.message}) — analyzing normally`);
+      audit.record('dedup_error');
       dedupClaim = null;
     }
 
@@ -526,6 +543,8 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
         reason: 'share',
       };
       dedupClaim?.settle(sharePayload);
+      audit.record('result', { decision: 'REJECT', reason_kind: 'share', product_type: preParsed?.product_type, offer_kind: preParsed?.offer_kind, platform: preParsed?.platform_hint, phase1_authoritative: true, http_status: 200 });
+      audit.record('skipped', { reason_kind: 'anonymous_share' });
       return res.json(sharePayload);
     }
 
@@ -584,6 +603,12 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
       if (!model) console.warn('[HOOKS] Phase 1 did not deliver a valid verdict; no ride acceptance without judgment checks');
     }
     const effectiveTier = phase1Result.tier;
+    audit.set({
+      platform: normalizeOfferPlatform(phase1Result.platform) || normalizeOfferPlatform(preParsed?.platform_hint),
+      product_type: phase1Result.product_type,
+      offer_kind: phase1Result.offer_kind,
+      phase1_authoritative: phase1Authoritative,
+    });
     if (!phase1Result.reason && phase1Result.decision !== 'NO DATA') {
       phase1Result.reason = terseReason(phase1Result.reason_kind, phase1Result.decision_per_mile,
         phase1Result.decision_miles.toFixed(1), effectiveTier);
@@ -706,6 +731,8 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     // honest resolution is the one the driver already heard.
     if (decision !== 'NO DATA' && /^No data\./.test(voice)) {
       console.warn(`[HOOKS] Decision ${decision} has no renderable numbers (per_mile=${perMileValue}, miles=${totalMi}) — the spoken line is "no data", so the verdict is NO DATA (reason was: ${terseReasonText || '-'})`);
+      audit.record('result', { decision: 'NO DATA', reason_kind: 'unrenderable_verdict', http_status: 200 });
+      audit.record('skipped', { reason_kind: 'unrenderable_verdict' });
       return respondNoData(res, startTime, dedupClaim, terseReasonText, ruleReceipt);
     }
 
@@ -731,6 +758,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     if (phase1Authoritative) dedupClaim?.settle(phase1Payload);
     else dedupClaim?.fail(new Error('Phase-1 answer was degraded (model did not deliver) — not cached for replay'));
     res.json(phase1Payload);
+    audit.record('result', { decision, reason_kind: phase1Result.reason_kind, http_status: 200 });
 
     console.log(`[HOOKS] ⚡ Phase 1 responded in ${responseTimeMs}ms: ${decision} $${perMileValue || '?'}/mi [${effectiveTier}]`);
 
@@ -755,6 +783,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     const storeUncertainExtraction = (phase1Result.implausible === true || extractionConflicts.length > 0) && Boolean(userId);
     if (decision === 'NO DATA' && !storeUncertainExtraction && !(images.length && !phase1Authoritative)) {
       console.log(`[HOOKS] NO DATA${phase1Authoritative ? '' : ' (model did not deliver, text lane)'} — Phase 2 skipped: no deep model, no Google calls, no row`);
+      audit.record('skipped', { reason_kind: 'no_data' });
       return;
     }
 
@@ -1078,6 +1107,7 @@ PRE-PARSED DATA (server-verified):
           console.log('[HOOKS] Timezone from current snapshot row');
         }
         if (!driverTimezone) {
+          audit.record('store_failed', { reason_kind: 'timezone_unavailable' });
           console.error(
             `[HOOKS] ❌ No timezone derivable (coords: ${offerCoordinates ? 'present but API failed' : 'absent'}, ` +
             `pickup address: ${pickupAddr ? (pickupPoint ? 'resolved but Timezone API failed' : 'unresolvable (no trusted geocode/place)') : 'absent'}, ` +
@@ -1327,18 +1357,23 @@ PRE-PARSED DATA (server-verified):
         }
 
         if (stored.duplicateOf) {
+          audit.record('storage_duplicate', { duplicate_of: stored.duplicateOf });
           console.log(`[HOOKS] Duplicate at storage: identical request already stored as offer ${stored.duplicateOf} (requests ${Math.round((startTime - stored.duplicateRequestAt) / 1000)}s apart) — no second row, no second notify`);
           return; // fire-and-forget scope
         }
+        // storeOnce resolved after transaction commit. No success is logged before it.
+        audit.record('committed', { offer_id: stored.insertedId });
 
         console.log(`[HOOKS] Saved: ${dbDecision} (Phase1: ${responseTimeMs}ms, Phase2: ${Date.now() - phase2Start}ms) — $${mergedParsedData?.price || '?'} / ${mergedParsedData?.total_miles || mergedParsedData?.miles || '?'}mi = $${perMileValue || '?'}/mi [ai_model: ${aiModelUsed}] [tz: ${driverTimezone} via ${timezoneSource}] [points: pickup=${pickupPoint?.via ?? 'none'} dropoff=${dropoffPoint?.via ?? 'none'}${mergedParsedData.geo_audit ? ` geo_violated=${mergedParsedData.geo_violated}` : ''}]`);
 
       } catch (err) {
+        audit.record('store_failed', { reason_kind: 'storage_error' });
         console.error(`[HOOKS] Phase 2 background error (${deviceId}, user=${userId ?? 'none'}, ${source}, hash=${requestHash ?? 'none'}): ${err.message}${err?.cause?.message ? ` — cause: ${err.cause.message}` : ''}`);
       }
     })();
 
   } catch (error) {
+    audit.record('error', { reason_kind: 'analysis_error', http_status: 500 });
     const responseTimeMs = Date.now() - startTime;
     console.error(`[HOOKS] Error (${responseTimeMs}ms):`, error.message);
     dedupClaim?.fail(error); // never replay a failure — the next identical request analyzes fresh

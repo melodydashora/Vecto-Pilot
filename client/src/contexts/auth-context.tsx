@@ -25,6 +25,7 @@ import { cancelLoginAttempt, createLoginAttempt, listLoginAttempts, postLoginReq
 type GoogleAuthResponse = AuthApiResponse & { isNewUser?: boolean; passwordRevoked?: boolean };
 type LoginResult = { success: boolean; error?: string; recoveryPending?: boolean;
   code?: 'session_already_active'; activeSessionId?: string };
+const savedSignInMessage = 'Continue your saved sign-in or sign out of that account first.';
 
 interface AuthContextValue extends AuthState {
   completeLogin: (data: AuthApiResponse) => void;
@@ -39,8 +40,8 @@ interface AuthContextValue extends AuthState {
   loginRecoveryBusy: boolean;
   loginRecoveryError: string | null;
   loginCancellationPending: boolean;
-  recoverLogin: () => Promise<void>;
-  cancelPendingLogin: () => Promise<void>;
+  recoverLogin: () => Promise<LoginResult | undefined>;
+  cancelPendingLogin: () => Promise<LoginResult | undefined>;
   loginWithGoogle: (code: string, oauthState: string) => Promise<LoginResult>;
   googleAuthResult: GoogleAuthResponse | null;
   dismissGoogleAuthResult: () => void;
@@ -278,15 +279,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (localStorage.getItem(STORAGE_KEYS.PENDING_LOGOUT_TOKEN)) return;
     const attempt = refreshLoginAttempts()?.[0];
     if (!attempt) return;
-    if (attempt.intent === 'cancel') await cancelAttempt(attempt);
-    else await runLoginAttempt(attempt, API_ROUTES.AUTH.LOGIN_RECOVERY, {});
+    if (attempt.intent === 'cancel') return cancelAttempt(attempt);
+    return runLoginAttempt(attempt, API_ROUTES.AUTH.LOGIN_RECOVERY, {});
   }, [cancelAttempt, refreshLoginAttempts, runLoginAttempt]);
 
   const cancelPendingLogin = useCallback(async () => {
     // Capture the attempt displayed by this action. Another tab may finish it
     // between rendering the button and the click; cancellation still applies.
     const attempt = loginAttempts[0];
-    if (attempt) await cancelAttempt(attempt);
+    if (attempt) return cancelAttempt(attempt);
   }, [cancelAttempt, loginAttempts]);
 
   useEffect(() => { refreshLoginAttempts(); }, [refreshLoginAttempts]);
@@ -353,16 +354,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const handleAuthError = (event: Event) => {
       const detail = (event as CustomEvent).detail;
-      if (detail?.token !== undefined && (detail.token !== observedToken.current ||
-          detail.token !== localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN))) return;
       // A server rejection already ends authorization. Clear locally without
       // making a second authenticated request with the rejected credential.
-      if (detail?.status === 401 && typeof detail.token === 'string') clearAuth();
-      else void logout();
+      if (detail?.status === 401 && typeof detail.token === 'string' &&
+          detail.token === observedToken.current && detail.token === localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) {
+        clearAuth();
+      }
     };
     window.addEventListener('vecto-auth-error', handleAuthError);
     return () => window.removeEventListener('vecto-auth-error', handleAuthError);
-  }, [logout, clearAuth]);
+  }, [clearAuth]);
 
   const fetchProfile = useCallback(async (token: string, expectedOwnerId?: string) => {
     if (localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== token) return;
@@ -373,8 +374,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) === token;
     if (!isCurrent()) return;
     setState(prev => ({ ...prev, isLoading: !prev.isAuthenticated, sessionCheckError: null }));
+    const abort = new AbortController();
+    const timeout = window.setTimeout(() => abort.abort(), 15000);
     try {
       const response = await fetch(API_ROUTES.AUTH.ME, {
+        signal: abort.signal,
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -423,6 +427,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.error('[auth] Failed to fetch profile:', error);
       if (isCurrent()) setState(prev => ({ ...prev, isLoading: false,
         sessionCheckError: 'We could not check your saved session. Check your connection and try again.' }));
+    } finally {
+      window.clearTimeout(timeout);
     }
   }, [clearAuth]);
 
@@ -508,6 +514,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       if (listLoginAttempts().length) return { success: false, recoveryPending: true, error: 'Finish checking or cancelling your previous sign-in first.' };
+      if (localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) return { success: false, error: savedSignInMessage };
       const attempt = createLoginAttempt('password');
       refreshLoginAttempts();
       authGeneration.current += 1;
@@ -529,6 +536,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return await runLoginAttempt(previous, API_ROUTES.AUTH.LOGIN_RECOVERY, {});
       }
       if (attempts.length) return { success: false, recoveryPending: true };
+      if (localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) return { success: false, error: savedSignInMessage };
       const attempt = createLoginAttempt('google', oauthState);
       refreshLoginAttempts();
       authGeneration.current += 1;

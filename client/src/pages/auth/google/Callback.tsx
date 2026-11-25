@@ -10,15 +10,14 @@
 // The server sets terms_accepted: false for new Google sign-ups.
 
 import React, { useEffect, useState, useRef } from 'react';
-import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { useSearchParams, useNavigate, Link, Navigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2, AlertCircle, CheckCircle2, FileText } from 'lucide-react';
 import { API_ROUTES } from '@/constants/apiRoutes';
 import { useAuth } from '@/contexts/auth-context';
-import LoginRecovery from '@/components/auth/LoginRecovery';
-import SessionCheck from '@/components/auth/SessionCheck';
+import { LoginRecoveryActions } from '@/components/auth/LoginRecovery';
 import type { AuthApiResponse } from '@/types/auth';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
 
@@ -28,8 +27,8 @@ export const GoogleCallbackPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { completeLogin, loginWithGoogle, googleAuthResult, dismissGoogleAuthResult,
-    pendingLoginCount, hasPendingLogout, loginRecoveryError, token, isLoading: authLoading,
-    isAuthenticated, sessionCheckError, refreshProfile } = useAuth();
+    pendingLoginCount, hasPendingLogout, loginRecoveryBusy, loginRecoveryError, token, isLoading: authLoading,
+    isAuthenticated, sessionCheckError } = useAuth();
   const [status, setStatus] = useState<'processing' | 'terms' | 'success' | 'error'>('processing');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -170,9 +169,9 @@ export const GoogleCallbackPage: React.FC = () => {
     window.location.href = `${API_ROUTES.AUTH.GOOGLE}?replaceSessionId=${encodeURIComponent(activeSessionId)}`;
   };
 
-  if (hasPendingLogout) return <div className="p-6"><Link to="/auth/sign-in">Finish signing out before signing in again</Link></div>;
-  if (pendingLoginCount > 0) return <LoginRecovery />;
-  if (!isAuthenticated && sessionCheckError) return <SessionCheck error={sessionCheckError} onRetry={refreshProfile} />;
+  if (hasPendingLogout || (!isAuthenticated && sessionCheckError && pendingLoginCount === 0 && !googleAuthResult)) {
+    return <Navigate to="/auth/sign-in" replace />;
+  }
 
   return (
     <div className="flex items-center justify-center min-h-screen bg-gray-50 p-4">
@@ -181,15 +180,16 @@ export const GoogleCallbackPage: React.FC = () => {
           <CardTitle className="text-center">Google Sign-In</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col items-center gap-4 py-8">
-          {status === 'processing' && (
+          {status === 'processing' && (pendingLoginCount === 0 || loginRecoveryBusy) && (
             <>
               <Loader2 className="w-12 h-12 animate-spin text-blue-500" />
               <p className="text-gray-600">Completing sign-in...</p>
             </>
           )}
+          {pendingLoginCount > 0 && <LoginRecoveryActions submitting={loginRecoveryBusy} />}
 
           {/* 2026-02-13: Terms acceptance step for new Google users */}
-          {status === 'terms' && (
+          {pendingLoginCount === 0 && status === 'terms' && (
             <>
               <FileText className="w-12 h-12 text-blue-500" />
               <div className="text-center space-y-4 w-full">
@@ -243,7 +243,7 @@ export const GoogleCallbackPage: React.FC = () => {
             </>
           )}
 
-          {status === 'success' && (
+          {pendingLoginCount === 0 && status === 'success' && (
             <>
               <CheckCircle2 className="w-12 h-12 text-green-500" />
               <div className="text-center">
@@ -260,7 +260,7 @@ export const GoogleCallbackPage: React.FC = () => {
             </>
           )}
 
-          {status === 'error' && (
+          {pendingLoginCount === 0 && status === 'error' && (
             <>
               <AlertCircle className="w-12 h-12 text-red-500" />
               <div className="text-center">

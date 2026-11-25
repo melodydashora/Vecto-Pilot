@@ -101,6 +101,33 @@ replayed as authoritative results. A fresh screenshot can have different bytes a
 not necessarily a duplicate. A separate transactional storage guard handles matching
 requests across processes; it does not prevent both processes spending model calls.
 
+#### Attempt diagnostics
+
+The hook emits `OFFER_ANALYZER_AUDIT` lifecycle records through the existing `HOOKS`
+workflow logger. Each handler invocation has a request UUID and process-instance
+UUID. Records distinguish an analysis result, memory replay, intentional skip,
+committed row, storage duplicate and failure. They project only bounded diagnostic
+fields; raw OCR, images, credentials, locations and free-form model/error text are
+excluded. Owner correlation uses a hash of the resolved account identity.
+
+Summarize an explicitly exported log window without contacting the app:
+
+```sh
+node scripts/offer-analyzer-audit-report.mjs /path/to/exported.log
+# Optional: restrict the report to the owner_hash recorded in those audit lines.
+node scripts/offer-analyzer-audit-report.mjs /path/to/exported.log --owner-hash SHA256
+```
+
+Counts represent distinct request attempts within the supplied logs, not unique
+real-world offers. Metrics overlap. Replays occur before extraction and may have
+unknown types. Logger filtering, rotation, missing exports and process interruption
+leave gaps; upload-parser and rate-limit rejections occur before this instrumentation.
+The report labels coverage unverified and shows incomplete attempts. These logs
+neither provide a durable outbox nor reconstruct captures suppressed before this
+version was installed. A committed row is a saved analysis, not proof of a distinct
+platform offer or a verified driver outcome. No deduplication or verdict policy is
+changed by this diagnostic layer.
+
 ### 4.2 Request fields (after alias normalization)
 
 | Field | Meaning |

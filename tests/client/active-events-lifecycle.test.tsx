@@ -78,6 +78,8 @@ test('a current-session 401 still dispatches the existing auth recovery', async 
     jest.mocked(fetch).mockResolvedValue({ ok: false, status: 401, json: async () => ({ error: 'session_expired' }) } as Response);
     mount(); await tick();
     expect(authError).toHaveBeenCalledTimes(1);
-    expect((authError.mock.calls[0][0] as CustomEvent).detail.error).toBe('session_expired');
+    expect((authError.mock.calls[0][0] as CustomEvent).detail).toEqual({
+      status: 401, token: 'old-session', error: 'session_expired',
+    });
   } finally { window.removeEventListener('vecto-auth-error', authError); }
 });

@@ -2,15 +2,15 @@
 // Sign in page with email/password and social login (Google, Apple)
 
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useAuth } from '@/contexts/auth-context';
-import SessionCheck from '@/components/auth/SessionCheck';
-import LoginRecovery from '@/components/auth/LoginRecovery';
+import { LoginRecoveryActions } from '@/components/auth/LoginRecovery';
 import { GoogleCallbackPage } from './google/Callback';
 import { API_ROUTES } from '@/constants/apiRoutes';
+import { STORAGE_KEYS } from '@/constants/storageKeys';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -67,15 +67,21 @@ type SignInFormData = z.infer<typeof signInSchema>;
 
 export default function SignInPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
-  const { login, isAuthenticated, isLoading: authLoading, sessionCheckError, refreshProfile,
-    hasPendingLogout, isLoggingOut, logoutError, retryLogout, pendingLoginCount, googleAuthResult } = useAuth();
+  const { login, logout, isAuthenticated, token, isLoading: authLoading, refreshProfile,
+    hasPendingLogout, isLoggingOut, logoutError, retryLogout, pendingLoginCount, googleAuthResult,
+    recoverLogin, cancelPendingLogin, loginCancellationPending } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
   const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const submitting = useRef(false);
+  const submitting = useRef<number | null>(null);
   const credentialsVersion = useRef(0);
+  const checkingSavedSession = !isAuthenticated && !!token;
+  const signInUnavailable = authLoading || isAuthenticated || checkingSavedSession || hasPendingLogout ||
+    pendingLoginCount > 0 || isLoading || socialLoading !== null;
 
   // Check if user just registered successfully
   const justRegistered = searchParams.get('registered') === 'true';
@@ -95,11 +101,14 @@ export default function SignInPage() {
 
   // Redirect authenticated users to the app - don't show login page
   useEffect(() => {
-    if (!authLoading && isAuthenticated && !googleAuthResult && pendingLoginCount === 0) {
-      console.log('🔐 [SignIn] User already authenticated - redirecting to app');
-      navigate('/co-pilot/strategy', { replace: true });
+    if (!authLoading && isAuthenticated && !googleAuthResult && !hasPendingLogout && pendingLoginCount === 0) {
+      const from = location.state?.from;
+      const isDriverRoute = typeof from?.pathname === 'string' &&
+        (from.pathname === '/co-pilot' || from.pathname.startsWith('/co-pilot/'));
+      navigate(isDriverRoute ? { pathname: from.pathname, search: from.search, hash: from.hash }
+        : '/co-pilot/strategy', { replace: true });
     }
-  }, [authLoading, isAuthenticated, googleAuthResult, pendingLoginCount, navigate]);
+  }, [authLoading, isAuthenticated, googleAuthResult, hasPendingLogout, pendingLoginCount, location.state, navigate]);
 
   // 2026-01-06: Handle social login error from backend stub redirects
   // CRITICAL: Do NOT put searchParams in deps array - it's a new object every render!
@@ -114,63 +123,30 @@ export default function SignInPage() {
     }
   }, [socialError, socialProvider, navigate]);
 
-  // Show loading while checking auth state - prevents flash of login form
-  if (authLoading) {
-    return (
-      <div className="min-h-dvh flex flex-col items-center justify-center bg-gray-50">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-          <p className="text-gray-500">Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated && hasPendingLogout) {
-    return <div className="min-h-dvh flex items-center justify-center bg-gray-50 p-4">
-      <Card className="w-full max-w-md bg-white border-gray-200 shadow-lg">
-        <CardHeader>
-          <CardTitle className="text-gray-900">Finish signing out</CardTitle>
-          <CardDescription className="text-gray-600">Your previous session must end before you can sign in again.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {logoutError && <p role="alert" className="text-sm text-red-700">{logoutError}</p>}
-          {isLoggingOut && <p role="status" className="text-sm text-gray-600">Signing out of your previous session…</p>}
-          <Button type="button" className="w-full" disabled={isLoggingOut} onClick={() => { void retryLogout(); }}>
-            {isLoggingOut && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {isLoggingOut ? 'Signing out…' : 'Finish signing out'}
-          </Button>
-        </CardContent>
-      </Card>
-    </div>;
-  }
-
-  if (pendingLoginCount > 0) return <LoginRecovery />;
-  if (googleAuthResult) return <GoogleCallbackPage />;
-
-  if (!isAuthenticated && sessionCheckError) {
-    return <SessionCheck error={sessionCheckError} onRetry={refreshProfile} />;
-  }
+  if (googleAuthResult && !hasPendingLogout && pendingLoginCount === 0) return <GoogleCallbackPage />;
 
   const onSubmit = async (data: SignInFormData, replaceSessionId?: string) => {
-    if (submitting.current) return;
-    submitting.current = true;
-    const version = credentialsVersion.current;
+    if (submitting.current || signInUnavailable) return;
+    const version = ++credentialsVersion.current;
+    submitting.current = version;
     setIsLoading(true);
     setError(null);
+    setRecoveryNotice(null);
     setActiveSessionId(null);
 
     try {
       const result = await login({ ...data, ...(replaceSessionId ? { replaceSessionId } : {}) });
-      if (!result.success && credentialsVersion.current === version) {
+      if (!result.success && !result.recoveryPending && credentialsVersion.current === version) {
         setError(result.error || 'Login failed');
         if (result.code === 'session_already_active' && result.activeSessionId) {
           setActiveSessionId(result.activeSessionId);
         }
       }
     } finally {
-      submitting.current = false;
-      setIsLoading(false);
+      if (submitting.current === version) {
+        submitting.current = null;
+        setIsLoading(false);
+      }
     }
   };
 
@@ -178,10 +154,30 @@ export default function SignInPage() {
     credentialsVersion.current += 1;
     setActiveSessionId(null);
     setError(null);
+    setRecoveryNotice(null);
+  };
+
+  const finishPendingLogin = async (cancel: boolean) => {
+    const version = ++credentialsVersion.current;
+    const ownerToken = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
+    const cancelling = cancel || loginCancellationPending;
+    if (cancelling) {
+      // A delayed response to the cancelled submission cannot reset the next one.
+      submitting.current = null;
+      setIsLoading(false);
+    }
+    setRecoveryNotice(null);
+    setError(null);
+    const result = await (cancel ? cancelPendingLogin() : recoverLogin());
+    if (!result || version !== credentialsVersion.current ||
+        localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== ownerToken) return;
+    if (cancelling && result.success) setRecoveryNotice('Sign-in cancelled.');
+    else if (!result.success && !result.recoveryPending && result.error) setRecoveryNotice(result.error);
   };
 
   // Social login handlers - redirect to OAuth endpoints
   const handleGoogleLogin = async () => {
+    if (submitting.current || signInUnavailable) return;
     setSocialLoading('google');
     setError(null);
     // Redirect to Google OAuth endpoint
@@ -226,6 +222,7 @@ export default function SignInPage() {
               </AlertDescription>
             </Alert>
           )}
+          {recoveryNotice && <p role="status" className="mb-4 text-sm text-gray-700">{recoveryNotice}</p>}
 
           <Form {...form}>
             <form onSubmit={form.handleSubmit(data => onSubmit(data))} className="space-y-4">
@@ -281,7 +278,7 @@ export default function SignInPage() {
               <Button
                 type="submit"
                 className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white"
-                disabled={isLoading || socialLoading !== null}
+                disabled={signInUnavailable}
               >
                 {isLoading ? (
                   <>
@@ -295,7 +292,7 @@ export default function SignInPage() {
               {activeSessionId && <Button
                 type="button"
                 className="w-full h-auto min-h-10 whitespace-normal px-3 py-2"
-                disabled={isLoading || socialLoading !== null}
+                disabled={signInUnavailable}
                 onClick={() => {
                   const version = credentialsVersion.current;
                   void form.handleSubmit(data => {
@@ -308,6 +305,24 @@ export default function SignInPage() {
             </form>
           </Form>
 
+          {hasPendingLogout ? <div className="mt-4 space-y-3 text-sm text-gray-700">
+            <p role="status">{logoutError || (isLoggingOut ? 'Signing out of your previous session…'
+              : 'Finish signing out of your previous account to continue.')}</p>
+            <Button type="button" variant="outline" className="w-full" disabled={isLoggingOut} onClick={() => { void retryLogout(); }}>
+              {isLoggingOut ? 'Signing out…' : 'Finish signing out'}
+            </Button>
+          </div> : pendingLoginCount > 0 ? <div className="mt-4">
+            <LoginRecoveryActions submitting={isLoading} onRetry={() => finishPendingLogin(false)} onCancel={() => finishPendingLogin(true)} />
+          </div> : checkingSavedSession && <div className="mt-4 space-y-3 text-sm text-gray-700">
+            <p role="status">{authLoading ? 'Checking your saved sign-in…' : 'You can retry your saved sign-in or sign out to use this form.'}</p>
+            {!authLoading && <>
+              <Button type="button" variant="outline" className="w-full" onClick={() => { void refreshProfile(); }}>Continue saved sign-in</Button>
+              <Button type="button" variant="outline" className="w-full" onClick={() => {
+                if (localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) === token) void logout();
+              }}>Sign out of saved account</Button>
+            </>}
+          </div>}
+
           {/* Social Login Options */}
           <OrDivider />
 
@@ -317,7 +332,7 @@ export default function SignInPage() {
               variant="outline"
               className="w-full bg-white hover:bg-gray-50 text-gray-900 border-gray-300"
               onClick={handleGoogleLogin}
-              disabled={isLoading || socialLoading !== null}
+              disabled={signInUnavailable}
             >
               {socialLoading === 'google' ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />

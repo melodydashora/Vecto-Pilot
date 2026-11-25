@@ -152,26 +152,25 @@ the token and React owns current profile/vehicle state. Captured generation,
 request and token identities reject late hydration/save/login responses after
 an account change. Successful response ownership is checked before publication.
 
-A temporary `/me` failure during initial hydration keeps the stored token and
-saved data while both root and protected routes show a recoverable session-check
-screen. Explicit retry, network recovery or foreground return retries that
-interrupted check; only a successful owned response opens private routes. A
-verified mounted session does not reauthenticate on focus. Actual `401` responses
-still clear the rejected session. This preserves the existing one-hour inactivity
-and two-hour absolute limits; it does not extend JWT or database session lifetime.
+The root and protected routes open the sign-in form while initial `/me`
+verification is pending. A successful check restores the requested driver
+page. A temporary failure or a 15-second timeout keeps the stored token and
+saved data. The form offers **Continue saved sign-in** and **Sign out of saved
+account** inline. Returning to the foreground or reconnecting can retry
+verification. The form enables a fresh password or Google sign-in once the
+earlier session or pending attempt is resolved.
 
-The sign-in entry also shows the same recoverable session-check screen when
-initial `/me` verification fails temporarily, so opening a saved sign-in URL in
-another tab does not invite a replacement login. Same-origin tabs reuse the stored
-session; a separate verified login receives the existing-session warning and an
-explicit replacement action. Neither opening the page nor a normal login silently
-replaces a live session.
+A `401` for the currently stored token clears that credential locally.
+Briefing and active-event requests follow the same rule. A delayed response for
+an older token cannot sign out the current driver. The server enforces the
+one-hour inactivity and two-hour absolute session limits. A separate verified
+login that encounters an active session offers explicit replacement.
 
 Logout tears down local auth immediately, cancels/clears queries, closes SSE and
 clears saved snapshot/Strategy state before the server call completes. Its captured
 credential is kept only under `PENDING_LOGOUT_TOKEN` until logout returns success
 or `401`; it is never used to hydrate private state. Failed or 15-second timed-out
-requests keep the sign-in page on **Finish signing out**, with an explicit retry
+requests show **Finish signing out** on the sign-in form, with an explicit retry
 that also works after reload or in another same-origin tab. No automatic retry
 loop or replacement login is started. A late response can remove only its own
 pending credential and cannot clear a later login or newer pending logout.

@@ -1,4 +1,4 @@
-> **Last Verified:** 2026-10-05 (synthetic client auth and isolated session tests)
+> **Last verified:** 2026-11-25 with browser fixtures and client authentication tests.
 
 # Auth Components (`client/src/components/auth/`)
 
@@ -11,20 +11,17 @@ Authentication-related UI components for protecting routes and managing auth sta
 | File | Purpose |
 |------|---------|
 | `ProtectedRoute.tsx` | Protects private routes while verifying saved sessions |
-| `AuthRedirect.tsx` | Routes the root entry after session verification |
-| `SessionCheck.tsx` | Shared loading and recoverable session-check view |
-| `LoginRecovery.tsx` | Retry or cancel a sign-in whose response was interrupted |
+| `AuthRedirect.tsx` | Routes the root entry to sign-in or Strategy |
+| `LoginRecovery.tsx` | Inline actions for retrying or cancelling a sign-in attempt |
 
 ## ProtectedRoute
 
 A wrapper component that protects routes from unauthorized access.
 
 **Behavior:**
-1. Shows loading spinner while checking auth status
-2. Keeps an interrupted saved-session check on a retry screen; temporary connection failures do not clear the token or saved data
-3. Redirects to `/auth/sign-in` when no authenticated session remains
-4. Saves attempted location for post-login redirect
-5. Renders children if authenticated
+1. Opens `/auth/sign-in` while the driver is signed out or a saved session awaits verification.
+2. Preserves the requested driver route, query and fragment for the return from sign-in.
+3. Renders private children when the driver is authenticated.
 
 **Usage:**
 ```tsx
@@ -46,9 +43,8 @@ import ProtectedRoute from '@/components/auth/ProtectedRoute';
 Handles the root route after checking authentication.
 
 **Behavior:**
-1. Waits for session verification and shares the retry screen after temporary failure
-2. Redirects an authenticated driver to `/co-pilot/strategy`
-3. Redirects a driver without an authenticated session to `/auth/sign-in`
+1. Redirects an authenticated driver to `/co-pilot/strategy`.
+2. Opens `/auth/sign-in` while the driver is signed out or a saved session awaits verification.
 
 **Usage:**
 ```tsx
@@ -73,9 +69,10 @@ inactivity window and two-hour absolute limit; the client does not extend either
 An actual `401` still clears the rejected session. Account transitions fence old
 responses before they can change the new owner's state.
 
-The sign-in page also uses `SessionCheck` after temporary saved-session verification
-failure. Opening a saved sign-in URL in another tab retries the existing session
-instead of offering a replacement login. A separate verified password or Google
+The form stays visible during saved-session checks, sign-out and password submission.
+After a failed or timed-out check the driver can continue the saved sign-in or
+explicitly sign out of the saved account. The page enables fresh password and
+Google submissions once the previous attempt or session is resolved. A separate verified password or Google
 login displays the server's existing-session warning with **Close other sessions
 and sign in**. The action is explicit: ordinary sign-in does not replace another
 live session.

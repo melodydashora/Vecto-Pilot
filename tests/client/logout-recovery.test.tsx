@@ -49,6 +49,18 @@ afterEach(() => {
 });
 
 describe('logout delivery recovery', () => {
+  it('a sign-out click for an unverified saved account cannot log out a replacement token before its storage event', async () => {
+    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'synthetic-A');
+    jest.mocked(fetch).mockResolvedValueOnce(response(503));
+    mount(true); await flush();
+    const signOut = screen.getByRole('button', { name: 'Sign out of saved account' });
+    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'synthetic-B');
+    await act(async () => { fireEvent.click(signOut); });
+    expect(jest.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([API_ROUTES.AUTH.ME]);
+    expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBe('synthetic-B');
+    expect(localStorage.getItem(STORAGE_KEYS.PENDING_LOGOUT_TOKEN)).toBeNull();
+  });
+
   it.each(['network', 'server'])('clears private state immediately after a %s failure, then retries before a new login', async failure => {
     const { client } = mount();
     act(() => auth.completeLogin(fixture('A')));
@@ -93,12 +105,13 @@ describe('logout delivery recovery', () => {
     mount(true); await flush();
     expect(auth.isAuthenticated).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Google/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Google/ })).toBeDisabled();
     expect(document.body).not.toHaveTextContent('synthetic-A');
     jest.mocked(fetch).mockResolvedValue(response(status));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Finish signing out' })); });
-    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
     expect(localStorage.getItem(STORAGE_KEYS.PENDING_LOGOUT_TOKEN)).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -114,7 +127,7 @@ describe('logout delivery recovery', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Signing out…' })).toBeDisabled();
     await act(async () => { delayed.resolve(response(500)); await first; await second; });
-    expect(screen.getByRole('alert')).toHaveTextContent(/could not finish signing out/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/could not finish signing out/i);
     expect(screen.getByRole('button', { name: 'Finish signing out' })).toBeEnabled();
   });
 
@@ -182,7 +195,7 @@ describe('logout delivery recovery', () => {
     expect(auth.hasPendingLogout).toBe(false);
   });
 
-  it('another tab receives pending sign-out and successful completion without exposing a login early', async () => {
+  it('another tab keeps the form visible and enables sign-in only after pending logout completes', async () => {
     mount(true); await flush();
     act(() => {
       localStorage.setItem(STORAGE_KEYS.PENDING_LOGOUT_TOKEN, 'synthetic-A');
@@ -190,13 +203,13 @@ describe('logout delivery recovery', () => {
         newValue: 'synthetic-A', storageArea: localStorage }));
     });
     expect(screen.getByRole('button', { name: 'Finish signing out' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
     act(() => {
       localStorage.removeItem(STORAGE_KEYS.PENDING_LOGOUT_TOKEN);
       window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEYS.PENDING_LOGOUT_TOKEN,
         oldValue: 'synthetic-A', newValue: null, storageArea: localStorage }));
     });
-    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
     expect(fetch).not.toHaveBeenCalled();
   });
 });
