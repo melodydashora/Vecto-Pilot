@@ -30,6 +30,7 @@ export function SliderRow({ label, value, min, max, step, format, onChange, help
         <span className="text-base font-semibold text-gray-900 tabular-nums">{format(value)}</span>
       </div>
       <Slider
+        aria-label={label}
         value={[value]}
         min={min}
         max={max}
@@ -55,7 +56,7 @@ export function SwitchRow({ label, checked, onCheckedChange, help }: SwitchRowPr
         <span className="text-sm font-medium text-gray-700">{label}</span>
         {help && <p className="text-xs text-gray-500">{help}</p>}
       </div>
-      <Switch checked={checked} onCheckedChange={onCheckedChange} className="shrink-0 mt-0.5" />
+      <Switch aria-label={label} checked={checked} onCheckedChange={onCheckedChange} className="shrink-0 mt-0.5" />
     </div>
   );
 }

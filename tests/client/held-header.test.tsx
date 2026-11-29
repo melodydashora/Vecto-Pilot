@@ -37,21 +37,21 @@ test('59 minutes and foreground return preserve location, earnings and history w
   expect(screen.getByText('Previous Strategy history')).toBeVisible();
   expect(refreshGPS).not.toHaveBeenCalled(); expect(continueRun).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
 });
-test('header refresh prepares context before starting Strategy and venues with confirmed preferences', async () => {
+test('header refresh collects context and lets the pipeline start Strategy exactly once', async () => {
   let complete!: (id: string) => void;
   refreshGPS.mockImplementation(() => new Promise(resolve => { complete = resolve; }));
   render(app()); await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
   expect(refreshGPS).toHaveBeenCalledTimes(1); expect(continueRun).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
   await act(async () => { complete('fresh-context'); });
-  expect(continueRun).toHaveBeenCalledWith('fresh-context');
-  expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Refreshing Strategy' }));
+  expect(continueRun).not.toHaveBeenCalled();
+  expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Location refreshed' }));
 });
 test('preferences being edited hold only Strategy after a manual header refresh', async () => {
   setup.preferencesConfirmed = false; setup.canContinue = false;
   render(app()); await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
   expect(refreshGPS).toHaveBeenCalledTimes(1); expect(continueRun).not.toHaveBeenCalled();
-  expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Location and Briefing refreshed' }));
+  expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('automatically') }));
   expect(screen.getByText('Previous Strategy history')).toBeVisible();
 });
 test('failed context preparation cannot start Strategy and keeps previous data available', async () => {
@@ -70,6 +70,17 @@ test('a location failure remains local and leaves earnings/history available', (
 test('rapid refresh clicks are throttled instead of duplicating the waterfall', async () => {
   render(app()); await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-  expect(refreshGPS).toHaveBeenCalledTimes(1); expect(continueRun).toHaveBeenCalledTimes(1);
+  expect(refreshGPS).toHaveBeenCalledTimes(1); expect(continueRun).not.toHaveBeenCalled();
   expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Please wait' }));
+});
+
+test('permission loss preserves a timestamped last known location and provides explicit retry', async () => {
+  location.locationError = { code: 'location_permission_denied', message: 'Location permission was denied.' };
+  location.lastUpdated = new Date(Date.now() - 120_000).toISOString();
+  render(app());
+  expect(screen.getByText(/Last known location.*Synthetic location/)).toBeVisible();
+  expect(screen.getByText('(2m ago)')).toBeVisible();
+  expect(screen.queryByText('location ready')).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry location' })); });
+  expect(refreshGPS).toHaveBeenCalledTimes(1);
 });

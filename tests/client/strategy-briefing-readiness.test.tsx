@@ -2,7 +2,7 @@
 // identity and transport is synthetic; no application, GPS or provider access.
 import React from 'react';
 import { jest, beforeEach, afterEach, test, expect } from '@jest/globals';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { API_ROUTES } from '@/constants/apiRoutes';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
@@ -113,8 +113,13 @@ beforeEach(() => {
       throw new Error('Synthetic interrupted Briefing request');
     }
     if (url === API_ROUTES.BRIEFING.AGGREGATE(SOURCE)) return response(aggregate);
-    if (url === API_ROUTES.MAIN_RUNS.CONTINUE) return response({ runId: 'synthetic-run', snapshotId: ADMITTED,
-      sourceSnapshotId: SOURCE, sessionId: SESSION, settingsRevision: 1, rulesVersion: 1, rulesHash: 'synthetic-rules', status: 'running' });
+    if (url === API_ROUTES.MAIN_RUNS.CONTINUE) {
+      const run = { runId: 'synthetic-run', snapshotId: ADMITTED, sourceSnapshotId: SOURCE, sessionId: SESSION,
+        settingsRevision: 1, rulesVersion: 1, rulesHash: 'synthetic-rules', rulesSource: canonical.rulesSource, status: 'running' };
+      canonical = { ...canonical, currentRun: run, currentSnapshot: { ...canonical.currentSnapshot, snapshot_id: ADMITTED } };
+      return response(run);
+    }
+    if (url === API_ROUTES.BLOCKS.FAST) return response({ status: 'pending' });
     if (url === API_ROUTES.BRIEFING.EVENTS_ACTIVE(ADMITTED)) return response({ events: [] });
     if (url === `/api/snapshot/${ADMITTED}`) return response({ city: 'Synthetic city', timezone: 'Etc/UTC', status: 'ok' });
     if (url === `/api/blocks/strategy/${ADMITTED}`) return response({ snapshotId: ADMITTED, status: 'pending', briefingStatus: 'complete' });
@@ -129,7 +134,7 @@ afterEach(() => {
   jest.restoreAllMocks(); jest.useRealTimers();
 });
 
-test('a restored pending Briefing becomes Strategy-ready after canonical verification, without GPS or automatic admission', async () => {
+test('the first usable Briefing starts Strategy with saved settings without GPS, edits or a click', async () => {
   await mount();
   expect(location.lastSnapshotId).toBe(SOURCE); expect(location.contextReady).toBe(false);
   expect(screen.getByTestId('button-start-strategy')).toBeDisabled();
@@ -142,14 +147,11 @@ test('a restored pending Briefing becomes Strategy-ready after canonical verific
   // Completion is a wake-up for a canonical read, never authority to admit.
   expect(requests(API_ROUTES.MAIN_RUNS.SETUP)).toHaveLength(2);
   expect(location.contextReady).toBe(true);
-  expect(screen.getByTestId('strategy-ready-status')).toHaveTextContent('Ready for your Strategy');
-  expect(screen.getByTestId('strategy-ready-card')).toHaveTextContent('Select Continue Strategy');
   expect(screen.queryByTestId('strategy-preparation-status')).not.toBeInTheDocument();
-  expect(screen.getByTestId('button-start-strategy')).toBeEnabled();
-  expect(writes()).toHaveLength(0); expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
-  await act(async () => { fireEvent.click(screen.getByTestId('button-start-strategy')); }); await tick();
   expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(1);
-  expect(JSON.parse(String(requests(API_ROUTES.MAIN_RUNS.CONTINUE)[0][1]?.body)).expectedSnapshotId).toBe(SOURCE);
+  expect(JSON.parse(String(requests(API_ROUTES.MAIN_RUNS.CONTINUE)[0][1]?.body))).toMatchObject({
+    expectedSnapshotId: SOURCE, requestId: SOURCE, expectedRulesHash: 'synthetic-rules' });
+  expect(requests(API_ROUTES.BLOCKS.FAST)).toHaveLength(1);
   expect(copilot.lastSnapshotId).toBe(ADMITTED); expect(copilot.contextSnapshotId).toBe(SOURCE);
   expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
 });
@@ -199,10 +201,9 @@ test('Briefing GET completion recovers an interrupted preparation POST without r
   expect(requests(API_ROUTES.LOCATION.NEWS_BRIEFING)).toHaveLength(1);
   await completeBriefing();
   expect(location.contextReady).toBe(true); expect(location.locationError).toBeNull();
-  expect(screen.getByTestId('button-start-strategy')).toBeEnabled();
-  expect(screen.getByTestId('strategy-ready-status')).toHaveTextContent('Ready for your Strategy');
+  expect(setup.run?.sourceSnapshotId).toBe(SOURCE);
   expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
-  expect(writes()).toHaveLength(2); expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(0);
+  expect(writes()).toHaveLength(4); expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(1);
 });
 
 test.each(['canonical not ready', 'pending current-context pointer', 'permission denied'])(
@@ -244,7 +245,30 @@ test('active preparation owns its canonical read and completion does not duplica
   expect(requests(API_ROUTES.MAIN_RUNS.SETUP)).toHaveLength(2);
   expect(location.contextReady).toBe(true); expect(screen.getByTestId('button-start-strategy')).toBeEnabled();
   expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
-  expect(writes()).toHaveLength(2); expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(0);
+  expect(writes()).toHaveLength(4); expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(1);
+});
+
+test('StrictMode and reconnect use one default-settings admission and one downstream dispatch', async () => {
+  canonical = { ...canonical, rulesSource: 'profile_defaults',
+    currentSnapshot: { ...canonical.currentSnapshot, briefingReady: true, briefingStatus: 'complete' } };
+  render(<React.StrictMode>{app()}</React.StrictMode>); await tick(); await tick();
+  expect(setup.run?.snapshotId).toBe(ADMITTED);
+  await act(async () => { window.dispatchEvent(new Event('online')); }); await tick();
+  expect(JSON.parse(String(requests(API_ROUTES.MAIN_RUNS.CONTINUE)[0][1]?.body))).toMatchObject({
+    expectedSnapshotId: SOURCE, requestId: SOURCE, expectedRulesSource: 'profile_defaults' });
+  expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(1);
+  expect(requests(API_ROUTES.BLOCKS.FAST)).toHaveLength(1);
+  expect(location.lastSnapshotId).toBe(SOURCE);
+});
+
+test('a reopened tab resumes a committed admission whose downstream job has no claim', async () => {
+  canonical = { ...canonical, needsStrategyDispatch: true, currentRun: { runId: 'restored-run', snapshotId: ADMITTED,
+    sourceSnapshotId: SOURCE, sessionId: SESSION, settingsRevision: 1, rulesVersion: 1, rulesHash: 'synthetic-rules', status: 'running' },
+    currentSnapshot: { ...canonical.currentSnapshot, snapshot_id: ADMITTED, briefingReady: true, briefingStatus: 'complete' } };
+  await mount();
+  expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(0);
+  expect(requests(API_ROUTES.BLOCKS.FAST)).toHaveLength(1);
+  expect(JSON.parse(String(requests(API_ROUTES.BLOCKS.FAST)[0][1]?.body))).toEqual({ runId: 'restored-run', snapshotId: ADMITTED });
 });
 
 test('completion waits for a settings save, then reconciles without clearing an unconfirmed save', async () => {

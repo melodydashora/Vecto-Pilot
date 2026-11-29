@@ -123,6 +123,10 @@ code or replacement session is needed to recover a response lost in transit.
 Saved-session hydration with an explicit `termsAccepted: false` restores the terms
 step before publishing authenticated React state. A saved session at the Google
 callback resumes through that session instead of exchanging its consumed code.
+An expired saved credential at the callback returns the driver to the sign-in form.
+During Google terms acceptance, a `401` from either the account check or the
+profile save clears the current credential and returns to sign-in immediately.
+A temporary connection failure leaves terms acceptance available to retry.
 
 An unknown or still-processing attempt returns `202`; it is not proof that the
 first request failed. Network errors, malformed replies and server failures keep
@@ -161,7 +165,8 @@ verification. The form enables a fresh password or Google sign-in once the
 earlier session or pending attempt is resolved.
 
 A `401` for the currently stored token clears that credential locally.
-Briefing and active-event requests follow the same rule. A delayed response for
+Briefing and active-event requests act on the HTTP status as soon as headers arrive.
+A delayed or incomplete error body cannot hold the driver on the private page. A delayed response for
 an older token cannot sign out the current driver. The server enforces the
 one-hour inactivity and two-hour absolute session limits. A separate verified
 login that encounters an active session offers explicit replacement.

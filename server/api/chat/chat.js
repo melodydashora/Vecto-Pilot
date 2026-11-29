@@ -24,6 +24,7 @@ import { saveMemoWithReceipt } from '../rideshare-coach/memos.js';
 // from the registry (COACH_VOICE_LIVE role), never a hardcoded model string.
 import { getRoleConfig } from '../../lib/ai/model-registry.js';
 import { formatCoachSourceContext } from '../../lib/ai/coach-source-context.js';
+import { readCoachEventFollowup } from '../../lib/ai/coach-event-followup.js';
 import { getCoachContextProgress } from '../../lib/ai/coach-context-progress.js';
 import { readOwnedCoachSnapshot } from '../../lib/location/coach-snapshot.js';
 import { readCoachResponse } from '../../lib/ai/adapters/coach-responses.js';
@@ -644,7 +645,8 @@ router.get('/context/:snapshotId', requireAuth, requireSnapshotOwnership, async 
         rideshareCoachDAL.getOfferHistory(req.auth.userId, 20),
       ]);
       res.setHeader('Cache-Control', 'no-store');
-      return res.json({ ...getCoachContextProgress({ snapshot: coachSnapshot ?? sourceSnapshot, sourceSnapshot, strategy, briefing, offerHistory }),
+      const eventUpdates = await readCoachEventFollowup(sourceSnapshot, briefing, req.auth.userId, coachSnapshot);
+      return res.json({ ...getCoachContextProgress({ snapshot: coachSnapshot ?? sourceSnapshot, sourceSnapshot, strategy, briefing, offerHistory, eventUpdates }),
         ...(coachSnapshot && { coach_snapshot_id: coachSnapshot.snapshot_id, source_snapshot_id: sourceSnapshotId }) });
     }
     // Use CoachDAL for read-only access
@@ -658,6 +660,7 @@ router.get('/context/:snapshotId', requireAuth, requireSnapshotOwnership, async 
       saved_context_source: context.savedContextSource ?? null,
       strategy: context.strategy,
       briefing: context.briefing,
+      event_updates: context.eventUpdates ?? null,
       smart_blocks: context.smartBlocks,
       count: context.smartBlocks.length,
       progress: context.progress,

@@ -4,6 +4,7 @@
 import cors from 'cors';
 import helmet from 'helmet';
 import express from 'express';
+import { mountStripeBilling } from '../api/billing/stripe.js';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
@@ -18,7 +19,7 @@ const blockedOriginSeen = new Set();
  * Configure security and parsing middleware
  * @param {Express} app - Express app
  */
-export async function configureMiddleware(app) {
+export async function configureMiddleware(app, { billing } = {}) {
   // Bot blocker - FIRST, before any other processing
   try {
     const botBlockerPath = path.join(rootDir, 'server/middleware/bot-blocker.js');
@@ -221,6 +222,7 @@ export async function configureMiddleware(app) {
   }
 
   // JSON body parsing for API and agent routes
+  mountStripeBilling(app, billing);
   // Route-specific limits MUST come BEFORE the general /api rule — Express matches first matching middleware
   // 2026-02-17: /api/chat needs larger limit for base64 image attachments (vision/OCR)
   app.use('/api/chat', express.json({ limit: '10mb' }));

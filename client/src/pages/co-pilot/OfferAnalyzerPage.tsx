@@ -75,6 +75,7 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
   const [isSaving, setIsSaving] = useState(false);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [meta, setMeta] = useState<RulesMeta | null>(null);
+  const [section, setSection] = useState('options');
   const [activeTab, setActiveTab] = useState('gates');
   const [chartRefreshToken, setChartRefreshToken] = useState(0);
   // SSE reconnects deliver a state handshake. Keep this callback stable so
@@ -120,8 +121,9 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
     conflictRef.current = false;
     if (runSetup.setup?.rules) {
       baseline.current = runSetup.setup.rules;
-      draftVersion.current = runSetup.setup.rulesVersion;
-      setMeta({ version: runSetup.setup.rulesVersion, isDefault: runSetup.setup.rulesVersion == null });
+      const savedRulesVersion = runSetup.setup.rulesSource === 'profile_defaults' ? null : runSetup.setup.rulesVersion;
+      draftVersion.current = savedRulesVersion;
+      setMeta({ version: savedRulesVersion, isDefault: savedRulesVersion == null });
     }
     if (baseline.current) form.reset(baseline.current);
     setRulesConflict(false);
@@ -196,11 +198,6 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
         conflictRef.current = true;
         runSetup.setEditorDraft('offerAnalyzer', { values: form.getValues(), version: draftVersion.current, conflict: true });
         setRulesConflict(true);
-        toast({
-          title: 'Rules changed elsewhere',
-          description: 'Your draft was not saved and remains here. Review or copy your edits, then explicitly load the latest rules before saving.',
-          variant: 'destructive',
-        });
         return;
       }
       if (!res.ok) {
@@ -255,12 +252,11 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
     });
   };
 
-  const rulesTab = ['gates', 'rates', 'rules'].includes(activeTab);
   return (
     <div className="container max-w-2xl mx-auto px-3 py-4 pb-24 space-y-4 sm:px-4 sm:py-6">
       {/* Header */}
       <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="shrink-0">
+        <Button variant="ghost" size="icon" aria-label="Go back" onClick={() => navigate(-1)} className="shrink-0">
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
@@ -268,19 +264,18 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
             <Gauge className="h-6 w-6 text-blue-500" />
             Offer Analyzer
           </h1>
-          <p className="text-gray-500 text-sm">Your rules for the spoken accept/reject call</p>
         </div>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList aria-label="Offer Analyzer sections" className="grid h-auto w-full grid-cols-5 gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1">
-          <TabsTrigger value="gates" className="min-w-0 whitespace-normal px-1 py-2 text-center text-xs leading-tight sm:px-1.5 sm:text-sm">Gates</TabsTrigger>
-          <TabsTrigger value="rates" className="min-w-0 whitespace-normal px-1 py-2 text-center text-xs leading-tight sm:px-1.5 sm:text-sm">Rates</TabsTrigger>
-          <TabsTrigger value="rules" className="min-w-0 whitespace-normal px-1 py-2 text-center text-xs leading-tight sm:px-1.5 sm:text-sm">Rules &amp; Setup</TabsTrigger>
-          <TabsTrigger value="daily" className="min-w-0 whitespace-normal px-1 py-2 text-center text-xs leading-tight sm:px-1.5 sm:text-sm">Daily Offers</TabsTrigger>
-          <TabsTrigger value="charts" className="min-w-0 whitespace-normal px-1 py-2 text-center text-xs leading-tight sm:px-1.5 sm:text-sm">Charts</TabsTrigger>
+      <Button type="button" variant="outline" onClick={() => navigate('/co-pilot/analyze')}>Analyze a screenshot</Button>
+      <Tabs value={section} onValueChange={setSection} className="space-y-4">
+        <TabsList aria-label="Offer Analyzer sections" className="grid h-auto w-full grid-cols-3 gap-1">
+          <TabsTrigger value="options" className="min-h-11 px-1">Options</TabsTrigger>
+          <TabsTrigger value="daily" className="min-h-11 px-1">Daily Offers</TabsTrigger>
+          <TabsTrigger value="charts" className="min-h-11 px-1">Charts</TabsTrigger>
         </TabsList>
 
+        <TabsContent value="options" forceMount hidden={section !== 'options'} className="space-y-4">
         {loadState === 'loading' && (
           <div className="flex items-center justify-center py-12" role="status" aria-label="Loading offer rules">
             <Loader2 className="h-8 w-8 animate-spin text-blue-500" />
@@ -308,6 +303,12 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
                 : <p>Offer controls for: {DRIVER_SERVICES.filter(service => serviceSelection.services!.includes(service.id)).map(service => service.label).join(', ') || 'no services selected'}.</p>}
               <Button type="button" variant="outline" size="sm" onClick={() => { runSetup.editSetup(); navigate('/co-pilot/settings'); }}>Choose services in Preferences</Button>
             </div>
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+              <TabsList aria-label="Offer Analyzer options" className="grid h-auto w-full grid-cols-3 gap-1">
+                <TabsTrigger value="gates" className="min-h-11 px-1">Gates</TabsTrigger>
+                <TabsTrigger value="rates" className="min-h-11 px-1">Rates</TabsTrigger>
+                <TabsTrigger value="rules" className="min-h-11 whitespace-normal px-1">Rules &amp; Setup</TabsTrigger>
+              </TabsList>
             <form
               onSubmit={form.handleSubmit(onSubmit, onInvalid)}
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault(); }}
@@ -319,15 +320,15 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
                   <Button type="button" variant="outline" size="sm" onClick={() => void loadRules({ silent: true })}>Discard this draft and load saved rules</Button>
                 </AlertDescription>
               </Alert>}
-              <TabsContent value="gates" forceMount className="mt-0 space-y-4 data-[state=inactive]:hidden">
+              <TabsContent value="gates" forceMount hidden={activeTab !== 'gates'} className="mt-0 space-y-4">
                 {serviceSelection.loaded && !serviceSelection.error && hasRideServices && <GatesCard form={form} />}
                 {serviceSelection.loaded && !serviceSelection.error && !hasRideServices && <p className="text-sm text-gray-600">Ride gates are hidden because no ride services are selected. Saved ride rules are preserved.</p>}
               </TabsContent>
-              <TabsContent value="rates" forceMount className="mt-0 space-y-4 data-[state=inactive]:hidden">
+              <TabsContent value="rates" forceMount hidden={activeTab !== 'rates'} className="mt-0 space-y-4">
                 {serviceSelection.loaded && !serviceSelection.error && <RateTargetsCard form={form} selectedServices={serviceSelection.services} />}
                 {serviceSelection.loaded && !serviceSelection.error && hasDelivery && <DeliveryCard form={form} />}
               </TabsContent>
-              <TabsContent value="rules" forceMount className="mt-0 space-y-4 data-[state=inactive]:hidden">
+              <TabsContent value="rules" forceMount hidden={activeTab !== 'rules'} className="mt-0 space-y-4">
                 <SetupCard />
                 {meta?.isDefault && (
                   <Alert><AlertDescription>{meta.fromProfile
@@ -338,21 +339,23 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
                 {serviceSelection.loaded && !serviceSelection.error && hasRideServices && <GeographyCard form={form} />}
                 {serviceSelection.loaded && !serviceSelection.error && hasRideServices && <VisionRulesCard form={form} />}
               </TabsContent>
-              <div className={`sticky bottom-20 z-20 bg-gradient-to-t from-gray-50 via-gray-50 to-transparent pt-4 ${rulesTab ? '' : 'hidden'}`}>
+              <div className="sticky bottom-20 z-20 bg-gradient-to-t from-gray-50 via-gray-50 to-transparent pt-4">
                 <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 shadow-md" disabled={isSaving || rulesConflict}>
                   {isSaving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : <><Save className="mr-2 h-4 w-4" />Save and review</>}
                 </Button>
               </div>
             </form>
+            </Tabs>
           </>
         )}
-        <TabsContent value="daily" forceMount className="mt-0 data-[state=inactive]:hidden">
+        </TabsContent>
+        <TabsContent value="daily" forceMount hidden={section !== 'daily'} className="mt-0">
           <OffersCard selectedDate={selectedDate} onSelectedDateChange={(date) => {
             setDateWasChosen(true);
             setSelectedDate(date);
           }} onDataChanged={refreshChart} />
         </TabsContent>
-        <TabsContent value="charts" forceMount className="mt-0 data-[state=inactive]:hidden">
+        <TabsContent value="charts" forceMount hidden={section !== 'charts'} className="mt-0">
           <OffersDecisionChart
             refreshToken={String(chartRefreshToken)}
             selectedDate={selectedDate}

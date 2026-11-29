@@ -20,6 +20,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { LoginRecoveryActions } from '@/components/auth/LoginRecovery';
 import type { AuthApiResponse } from '@/types/auth';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
+import { handleRequestAuthFailure } from '@/lib/session-auth';
 
 type GoogleAuthResponse = AuthApiResponse & { isNewUser?: boolean; passwordRevoked?: boolean };
 
@@ -41,6 +42,9 @@ export const GoogleCallbackPage: React.FC = () => {
   const exchangeRef = useRef<{ key: string; promise: ReturnType<typeof loginWithGoogle> } | null>(null);
   const sawPendingRecovery = useRef(false);
   const [isAccepting, setIsAccepting] = useState(false);
+  // A saved credential at entry belongs to the normal session restore flow.
+  // A callback URL can still contain the code consumed by its original visit.
+  const [restoringSavedSession] = useState(() => !!localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN));
 
   useEffect(() => {
     if (!googleAuthResult) return;
@@ -50,7 +54,7 @@ export const GoogleCallbackPage: React.FC = () => {
   }, [googleAuthResult]);
 
   useEffect(() => {
-    if (googleAuthResult || authLoading || token) return;
+    if (googleAuthResult || authLoading || token || restoringSavedSession || hasPendingLogout) return;
     const code = searchParams.get('code');
     const state = searchParams.get('state');
     const error = searchParams.get('error');
@@ -94,7 +98,7 @@ export const GoogleCallbackPage: React.FC = () => {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to complete Google sign-in. Please try again.');
     });
     return () => { active = false; };
-  }, [searchParams, loginWithGoogle, googleAuthResult, authLoading, token]);
+  }, [searchParams, loginWithGoogle, googleAuthResult, authLoading, token, restoringSavedSession, hasPendingLogout]);
 
   useEffect(() => {
     if (!authLoading && isAuthenticated && !googleAuthResult && pendingLoginCount === 0) {
@@ -122,31 +126,43 @@ export const GoogleCallbackPage: React.FC = () => {
   const handleAcceptTerms = async () => {
     if (!termsAccepted || !pendingAuth?.token || isAccepting) return;
     const authToken = pendingAuth.token;
+    const ownsToken = () => localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) === authToken;
+    if (!ownsToken()) return;
+    const abort = new AbortController();
+    const timeout = window.setTimeout(() => abort.abort(), 15000);
+    const readTermsResponse = async (response: Response): Promise<AuthApiResponse | undefined> => {
+      if (!ownsToken()) return;
+      if (handleRequestAuthFailure(response.status, authToken)) {
+        navigate('/auth/sign-in', { replace: true });
+        return;
+      }
+      if (!response.ok) throw new Error('Terms request failed');
+      const data = await response.json();
+      if (!ownsToken()) return;
+      if (!data || typeof data !== 'object') throw new Error('Invalid terms response');
+      return data;
+    };
 
     setIsAccepting(true);
     setErrorMsg('');
     try {
-      const currentResponse = await fetch(API_ROUTES.AUTH.ME, { headers: { Authorization: `Bearer ${authToken}` }, cache: 'no-store' });
-      const current: AuthApiResponse = await currentResponse.json();
-      if (!currentResponse.ok || current.user?.userId !== pendingAuth.user?.userId || !Number.isInteger(current.settingsRevision) ||
-          localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== authToken) throw new Error('Could not confirm the current sign-in.');
-      const response = await fetch(API_ROUTES.AUTH.PROFILE, {
+      const current = await readTermsResponse(await fetch(API_ROUTES.AUTH.ME, {
+        headers: { Authorization: `Bearer ${authToken}` }, cache: 'no-store', signal: abort.signal,
+      }));
+      if (!current || !ownsToken()) return;
+      if (current.user?.userId !== pendingAuth.user?.userId || !Number.isInteger(current.settingsRevision)) {
+        throw new Error('Could not confirm the current sign-in.');
+      }
+      const canonical = await readTermsResponse(await fetch(API_ROUTES.AUTH.PROFILE, {
         method: 'PUT',
+        signal: abort.signal,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({ termsAccepted: true, expectedSettingsRevision: current.settingsRevision }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to save terms acceptance');
-      }
-
-      if (localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== authToken) {
-        throw new Error('Sign-in session changed');
-      }
-      const canonical: AuthApiResponse = await response.json();
+      }));
+      if (!canonical || !ownsToken()) return;
       if (canonical.user?.userId !== pendingAuth.user?.userId || canonical.profile?.userId !== pendingAuth.user?.userId ||
           canonical.profile?.termsAccepted !== true || canonical.sessionId !== current.sessionId || !Number.isInteger(canonical.settingsRevision)) {
         throw new Error('Terms acceptance was not confirmed.');
@@ -155,9 +171,10 @@ export const GoogleCallbackPage: React.FC = () => {
       setStatus('success');
     } catch (err) {
       console.error('[google-auth] Terms acceptance error:', err);
-      setErrorMsg('Failed to save terms acceptance. Please try again.');
+      if (ownsToken()) setErrorMsg('Failed to save terms acceptance. Please try again.');
       // Keep the checkbox and retry action available; do not authenticate on failure.
     } finally {
+      window.clearTimeout(timeout);
       setIsAccepting(false);
     }
   };
@@ -169,7 +186,8 @@ export const GoogleCallbackPage: React.FC = () => {
     window.location.href = `${API_ROUTES.AUTH.GOOGLE}?replaceSessionId=${encodeURIComponent(activeSessionId)}`;
   };
 
-  if (hasPendingLogout || (!isAuthenticated && sessionCheckError && pendingLoginCount === 0 && !googleAuthResult)) {
+  if (hasPendingLogout || (!googleAuthResult && (restoringSavedSession ||
+      (!isAuthenticated && sessionCheckError && pendingLoginCount === 0)))) {
     return <Navigate to="/auth/sign-in" replace />;
   }
 

@@ -89,7 +89,7 @@ export function useCoPilot() {
 }
 
 export function CoPilotProvider({ children }: { children: React.ReactNode }) {
-  const { run, setup, reload: reloadSetup, loading: setupLoading,
+  const { run, setup, reload: reloadSetup, loading: setupLoading, canContinue,
     saving: setupSaving, starting: setupStarting } = useRunSetup();
   const runRef = useRef(run);
   runRef.current = run;
@@ -218,8 +218,8 @@ export function CoPilotProvider({ children }: { children: React.ReactNode }) {
   const overrideCoords = locationContext?.overrideCoords;
   const coords = overrideCoords || gpsCoords;
 
-  // Admission hydration and location events are read-only. Only a confirmed
-  // explicit action emits this event and starts Strategy plus venue generation.
+  // Both first-usable admission and explicit retries dispatch this same
+  // owner-scoped waterfall. The server atomically claims the durable job.
   useEffect(() => {
     const handleStart = async (event: Event) => {
       const detail = (event as CustomEvent).detail;
@@ -246,6 +246,7 @@ export function CoPilotProvider({ children }: { children: React.ReactNode }) {
         }
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.BLOCKS_STRATEGY(snapshotId), type: 'active' });
       } catch (error) {
+        waterfallTriggeredRef.current.delete(snapshotId);
         if (!current()) return;
         setGenerationFailure({ scope, runId: admitted.runId,
           message: error instanceof Error ? error.message : 'Strategy refresh was not confirmed. Please retry.' });
@@ -254,6 +255,15 @@ export function CoPilotProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('vecto-strategy-started', handleStart);
     return () => window.removeEventListener('vecto-strategy-started', handleStart);
   }, [queryClient]);
+
+  useEffect(() => {
+    if (!canContinue || !locationContext.contextReady || !setup?.needsStrategyDispatch ||
+        run?.status !== 'running' || run.runId !== setup.currentRun?.runId ||
+        run.snapshotId !== setup.currentSnapshot?.snapshot_id || run.sourceSnapshotId !== setup.currentSnapshot?.sourceSnapshotId ||
+        run.settingsRevision !== setup.settingsRevision || run.rulesVersion !== setup.rulesVersion ||
+        run.rulesHash !== setup.rulesHash || run.rulesSource !== setup.rulesSource) return;
+    window.dispatchEvent(new CustomEvent('vecto-strategy-started', { detail: run }));
+  }, [setup, run, canContinue, locationContext.contextReady]);
 
   // Subscribe to SSE strategy_ready events
   // LESSON LEARNED (Dec 2025): Use refetchQueries instead of invalidateQueries!

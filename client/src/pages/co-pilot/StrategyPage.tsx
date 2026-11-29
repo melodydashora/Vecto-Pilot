@@ -577,7 +577,7 @@ export default function StrategyPage() {
         ) : !runSetup.run && !preparingContext && !runSetup.starting ? (
           <Card data-testid="strategy-ready-card">
             <CardContent className="p-5 text-sm text-muted-foreground">{strategyActionReady
-              ? 'Select Continue Strategy to build guidance with your saved preferences.'
+              ? 'Your Briefing and driver settings are ready for Strategy.'
               : needsSetupReview ? 'Select Review preferences to resolve your saved setup.'
                 : runSetup.loading || runSetup.saving ? 'Confirming your saved setup.'
                 : 'Use Refresh location to prepare your Strategy.'}</CardContent>

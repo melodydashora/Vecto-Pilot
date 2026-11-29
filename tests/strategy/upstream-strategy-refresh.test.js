@@ -55,7 +55,7 @@ const admitLegacy = async (expectedRunId = null) => {
 
 beforeAll(async () => {
   pg = new PGlite();
-  for (const table of [schema.users, schema.driver_profiles, schema.driver_vehicles, schema.offer_rulesets, schema.snapshots, schema.briefings]) {
+  for (const table of [schema.users, schema.driver_profiles, schema.driver_vehicles, schema.offer_rulesets, schema.snapshots, schema.briefings, schema.triad_jobs]) {
     const { name, columns } = getTableConfig(table);
     const definitions = columns.map(column => {
       const defaultSql = column.name === 'id' ? ' DEFAULT gen_random_uuid()' :
@@ -65,6 +65,7 @@ beforeAll(async () => {
     await pg.exec(`CREATE TABLE "${name}" (${definitions.join(', ')})`);
   }
   await pg.exec('CREATE UNIQUE INDEX briefing_snapshot_fixture ON briefings(snapshot_id)');
+  await pg.exec(await readFile(new URL('../../migrations/20261125_briefing_event_followups.sql', import.meta.url), 'utf8'));
   await pg.exec(await readFile(new URL('../../migrations/20260929_main_run_admissions.sql', import.meta.url), 'utf8'));
   orm = drizzle(pg, { schema });
 }, 30000);
@@ -97,8 +98,8 @@ beforeEach(async () => {
 });
 afterAll(async () => { await pg?.close(); });
 
-test('incomplete saved setup can prepare GPS and Briefing, but cannot dispatch Strategy', async () => {
-  await pg.exec('DELETE FROM offer_rulesets');
+test('a missing required vehicle can prepare GPS and Briefing, but cannot dispatch Strategy', async () => {
+  await pg.exec('DELETE FROM driver_vehicles');
   const snapshot = await prepared();
   expect((await getMainRunSetup(auth)).currentSnapshot).toMatchObject({ snapshot_id: snapshot.snapshot_id, ready: true, briefingReady: true });
   await expect(assertMainRunForSnapshot(snapshot.snapshot_id)).rejects.toMatchObject({ code: 'main_run_required' });
@@ -138,6 +139,28 @@ test('Continue atomically consumes exact immutable source without refetching ups
   for (const provider of Object.values(sections)) expect(provider).toHaveBeenCalledTimes(1);
   expect((await assertMainRunForSnapshot(run.snapshotId)).run_id).toBe(run.runId);
   expect((await getMainRunSetup(auth)).currentSnapshot).toMatchObject({ snapshot_id: run.snapshotId, sourceSnapshotId: source.snapshot_id, briefingReady: true });
+});
+
+test('concurrent tabs consume the initial source once and reconnect resumes only an unclaimed job', async () => {
+  const source = await prepared();
+  const body = intent(source, { requestId: source.snapshot_id });
+  const [first, second] = await Promise.all([continueMainRun(auth, body), continueMainRun(auth, body)]);
+  expect(first.runId).toBe(second.runId);
+  expect(first.snapshotId).toBe(second.snapshotId);
+  expect((await pg.query('SELECT * FROM main_run_admissions')).rows).toHaveLength(1);
+  expect((await getMainRunSetup(auth)).needsStrategyDispatch).toBe(true);
+  await pg.query("INSERT INTO triad_jobs(snapshot_id,kind) VALUES ($1,'triad')", [first.snapshotId]);
+  expect((await getMainRunSetup(auth)).needsStrategyDispatch).toBe(false);
+});
+
+test('context which ages past the observation policy remains readable but cannot start another Strategy', async () => {
+  const source = await prepared();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 31 * 60_000);
+  try {
+    expect((await getMainRunSetup(auth)).currentSnapshot).toMatchObject({ snapshot_id: source.snapshot_id, briefingReady: true, sourceExpired: true });
+    await expect(continueMainRun(auth, intent(source))).rejects.toMatchObject({ code: 'context_expired' });
+    expect((await pg.query('SELECT * FROM main_run_admissions')).rows).toHaveLength(0);
+  } finally { clock.mockRestore(); }
 });
 
 test('request replay binds once and another explicit Refresh retains original run evidence', async () => {

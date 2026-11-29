@@ -1,6 +1,7 @@
 import { useState, memo } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Newspaper, Loader, MapPin, ChevronUp, ChevronDown } from "lucide-react";
 import { filterTodayEvents } from '@/utils/co-pilot-helpers';
 import EventsComponent from "./EventsComponent";
@@ -30,6 +31,8 @@ interface BriefingEvent {
 
 interface BriefingTabProps {
   snapshotId?: string;
+  updatesStopped?: boolean;
+  locationStatus?: string;
   timezone?: string | null;
   weatherData?: any;
   trafficData?: any;
@@ -57,6 +60,8 @@ interface BriefingTabProps {
 
 const BriefingTab = memo(function BriefingTab({
   snapshotId,
+  updatesStopped,
+  locationStatus,
   weatherData,
   trafficData,
   newsData,
@@ -71,19 +76,7 @@ const BriefingTab = memo(function BriefingTab({
   timezone
 }: BriefingTabProps) {
   const [expandedMarketEvents, setExpandedMarketEvents] = useState(false);
-
-  if (!snapshotId) {
-    return (
-      <Card data-testid="briefing-no-snapshot">
-        <CardContent className="p-6">
-          <div className="flex flex-col items-center justify-center py-12">
-            <Newspaper className="w-8 h-8 text-gray-400 mb-4" />
-            <p className="text-gray-500">No snapshot available</p>
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
+  const [section, setSection] = useState('Weather');
 
   // Process Events Data
   const allEvents = (eventsData?.events || []).map((event: BriefingEvent) => ({
@@ -102,35 +95,46 @@ const BriefingTab = memo(function BriefingTab({
     venue: event.venue || event.location,
   }));
   const marketEventsToday = filterTodayEvents(allMarketEvents, timezone ?? undefined);
+  const sections = {
+    Weather: weatherData, Traffic: trafficData, Airport: airportData,
+    News: newsData, Events: eventsData, 'School Closures': schoolClosuresData,
+  };
+  const selected = sections[section as keyof typeof sections];
+  const incomplete = updatesStopped && (!selected || selected._pending);
 
   return (
     <div className="space-y-6" data-testid="briefing-container">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 flex-wrap">
           <Newspaper className="w-5 h-5 text-indigo-600" />
-          <h2 className="text-lg font-semibold text-gray-800">Driver Briefing</h2>
+          <h1 className="text-xl font-semibold text-gray-800 dark:text-gray-100">Driver Briefing</h1>
         </div>
       </div>
 
-      <WeatherCard weatherData={weatherData} timezone={timezone ?? undefined} />
-
-      <TrafficCard 
-        trafficData={trafficData} 
-        isTrafficLoading={!!isTrafficLoading} 
-      />
-
-      <AirportCard 
-        airportData={airportData} 
-        isAirportLoading={!!isAirportLoading} 
-      />
-
-      <NewsCard 
-        newsData={newsData} 
-        isNewsLoading={!!isNewsLoading} 
-      />
+      <Tabs value={section} onValueChange={setSection} className="space-y-4">
+        <TabsList aria-label="Briefing sections" className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-6">
+          {Object.keys(sections).map(label => (
+            <TabsTrigger key={label} value={label} className="min-h-11 min-w-0 whitespace-normal px-1 leading-tight">{label}</TabsTrigger>
+          ))}
+        </TabsList>
+        {!snapshotId ? (
+          <TabsContent value={section} data-testid="briefing-no-snapshot">
+            <Card><CardContent className="p-6"><p role="status">{locationStatus || 'Use Refresh to get a local Briefing.'}</p></CardContent></Card>
+          </TabsContent>
+        ) : incomplete && !(section === 'Events' && (allEvents.length || marketEventsToday.length)) ? (
+          <TabsContent value={section}>
+            <p role="status" className="rounded-lg border p-4">{section} results could not be confirmed for this Briefing.</p>
+          </TabsContent>
+        ) : <>
+          <TabsContent value="Weather"><WeatherCard weatherData={weatherData} timezone={timezone ?? undefined} /></TabsContent>
+          <TabsContent value="Traffic"><TrafficCard trafficData={trafficData} isTrafficLoading={!!isTrafficLoading} /></TabsContent>
+          <TabsContent value="Airport"><AirportCard airportData={airportData} isAirportLoading={!!isAirportLoading} /></TabsContent>
+          <TabsContent value="News"><NewsCard newsData={newsData} isNewsLoading={!!isNewsLoading} /></TabsContent>
+          <TabsContent value="Events" className="space-y-4">
 
       {/* Events Sections */}
-      {(isEventsLoading || eventsData?._pending) && !eventsData?._generationFailed && (
+      {incomplete && <p role="status">Event collection is incomplete. Available events are shown below.</p>}
+      {!incomplete && (isEventsLoading || eventsData?._pending) && !eventsData?._generationFailed && (
         <Card className="bg-gradient-to-r from-indigo-50 to-purple-50 border-indigo-200">
           <CardContent className="p-6">
             <div className="flex items-center justify-center py-8">
@@ -175,12 +179,11 @@ const BriefingTab = memo(function BriefingTab({
       )}
       {marketEventsToday.length > 0 && (
         <Card className="bg-gradient-to-r from-amber-50 to-orange-50 border-amber-200">
-          <CardHeader
-            className="pb-2 cursor-pointer hover:bg-amber-100/50 transition-colors"
-            onClick={() => setExpandedMarketEvents(!expandedMarketEvents)}
-          >
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base flex items-center gap-2">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">
+              <button type="button" aria-expanded={expandedMarketEvents}
+                onClick={() => setExpandedMarketEvents(value => !value)}
+                className="flex min-h-11 w-full flex-wrap items-center gap-2 text-left">
                 <MapPin className="w-5 h-5 text-amber-600" />
                 <span>Major Events in Your Market</span>
                 {marketName && (
@@ -191,13 +194,13 @@ const BriefingTab = memo(function BriefingTab({
                 <Badge variant="outline" className="bg-red-100 text-red-700 border-red-300">
                   {marketEventsToday.length} major events
                 </Badge>
-              </CardTitle>
               {expandedMarketEvents ? (
                 <ChevronUp className="w-5 h-5 text-amber-600" />
               ) : (
                 <ChevronDown className="w-5 h-5 text-amber-600" />
               )}
-            </div>
+              </button>
+            </CardTitle>
           </CardHeader>
           {expandedMarketEvents && (
             <CardContent className="pt-0">
@@ -207,7 +210,12 @@ const BriefingTab = memo(function BriefingTab({
         </Card>
       )}
 
-      <SchoolClosuresCard schoolClosuresData={schoolClosuresData} isSchoolClosuresLoading={!!isSchoolClosuresLoading} timezone={timezone} />
+          </TabsContent>
+          <TabsContent value="School Closures">
+            <SchoolClosuresCard schoolClosuresData={schoolClosuresData} isSchoolClosuresLoading={!!isSchoolClosuresLoading} timezone={timezone} />
+          </TabsContent>
+        </>}
+      </Tabs>
     </div>
   );
 });

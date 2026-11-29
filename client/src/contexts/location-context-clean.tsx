@@ -56,6 +56,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
   const collection = useRef<AbortController | null>(null);
   const initialized = useRef<typeof scope>(null);
   const restoredContext = useRef<{ scope: typeof scope; fingerprint: string } | null>(null);
+  const attemptedSetup = useRef<typeof setup.setup>(null);
   const deniedPermission = useRef<typeof scope>(null);
   const [saved, setSaved] = useState<{ scope: typeof scope; data: LocationData }>({ scope: null, data: emptyLocation });
   const [requestedScope, setRequestedScope] = useState<typeof scope>(null);
@@ -89,7 +90,8 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     if (!readOnly && !timeZone) throw new Error('Your saved location has no verified timezone.');
     return { ...emptyLocation, currentCoords: { latitude: coords.lat, longitude: coords.lng },
       currentLocationString: resolved.formattedAddress || [resolved.city, resolved.state].filter(Boolean).join(', '), city: resolved.city, state: resolved.state,
-      timeZone, lastUpdated: observedAt && Number.isFinite(observedAt.getTime()) ? observedAt.toISOString() : null, lastSnapshotId: resolved.snapshot_id,
+      timeZone, lastUpdated: observedAt && Number.isFinite(observedAt.getTime()) ? observedAt.toISOString() : null,
+      lastSnapshotId: resolved.sourceSnapshotId || resolved.snapshot_id,
       isLocationResolved: true, weather: Number.isFinite(resolved.weather?.tempF) && typeof resolved.weather?.conditions === 'string'
         ? { temp: resolved.weather.tempF, conditions: resolved.weather.conditions } : null,
       airQuality: Number.isFinite(resolved.air?.aqi) && typeof resolved.air?.category === 'string'
@@ -152,7 +154,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
       const canonical = await setupRef.current.reload();
       if (!current()) return null;
       if (!canonical || canonical.sessionId !== (scope.sessionId ?? resolved.sessionId) ||
-          !canonical.currentSnapshot?.ready || !canonical.currentSnapshot.briefingReady ||
+          canonical.currentContextPending || !canonical.currentSnapshot?.ready || canonical.currentSnapshot.sourceExpired || !canonical.currentSnapshot.briefingReady ||
           canonical.currentSnapshot.user_id !== scope.ownerId || canonical.currentSnapshot.sessionId !== canonical.sessionId ||
           (canonical.currentSnapshot.snapshot_id !== captureId && canonical.currentSnapshot.sourceSnapshotId !== captureId)) {
         throw new Error('Refreshed context could not be confirmed. Review it before starting Strategy.');
@@ -197,8 +199,8 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
       setSaved({ scope, data: confirmed });
       setRequestedScope(scope);
       const permissionDenied = deniedPermission.current === scope;
-      setReady({ scope, value: !permissionDenied && !!confirmed.timeZone && !setup.setup.currentContextPending && snapshot.ready === true && snapshot.briefingReady === true });
-      if (permissionDenied || !confirmed.timeZone || setup.setup.currentContextPending || !snapshot.ready || !snapshot.briefingReady) setSaved({ scope, data: { ...confirmed,
+      setReady({ scope, value: !permissionDenied && !!confirmed.timeZone && !snapshot.sourceExpired && !setup.setup.currentContextPending && snapshot.ready === true && snapshot.briefingReady === true });
+      if (permissionDenied || !confirmed.timeZone || snapshot.sourceExpired || setup.setup.currentContextPending || !snapshot.ready || !snapshot.briefingReady) setSaved({ scope, data: { ...confirmed,
         locationError: permissionDenied
           ? { code: 'location_permission_denied', message: 'Location permission was denied. Enable location, then use Refresh when ready.' }
           : !confirmed.timeZone
@@ -207,6 +209,8 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
           ? { code: 'context_preparation_unfinished', message: 'Your previous refresh did not finish. Use Refresh when you’re ready to try again.' }
           : !snapshot.ready
           ? { code: 'context_incomplete', message: 'Saved context is incomplete. Use Refresh when you’re ready.' }
+          : snapshot.sourceExpired
+          ? { code: 'context_expired', message: 'Saved conditions have expired. Refresh location for a current Briefing.' }
           : snapshot.briefingStatus === 'pending'
           ? { code: 'briefing_pending', message: 'Briefing is still collecting data. Verified results appear as they arrive.' }
           : { code: 'briefing_incomplete', message: 'Briefing is incomplete. You can view the collected data or open Coach.' } } });
@@ -271,6 +275,19 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('vecto-briefing-failed', briefingFailed);
     };
   }, [scope]);
+
+  useEffect(() => {
+    const canonical = setup.setup;
+    const source = canonical?.currentSnapshot;
+    if (!scope || !source || ready.scope !== scope || !ready.value || deniedPermission.current === scope ||
+        data.isUpdating || data.locationError || !setup.canContinue || setup.error || setup.reviewOpen ||
+        canonical.currentContextPending || !source.ready || !source.briefingReady ||
+        source.snapshot_id !== data.lastSnapshotId || source.sourceSnapshotId !== source.snapshot_id ||
+        canonical.currentRun?.sourceSnapshotId === source.snapshot_id || canonical.currentRun?.snapshotId === source.snapshot_id ||
+        attemptedSetup.current === canonical) return;
+    attemptedSetup.current = canonical;
+    void setup.continueWithSavedPreferences(source.snapshot_id, true);
+  }, [scope, ready, data, setup]);
 
   useEffect(() => () => { collection.current?.abort(); }, [scope]);
   const setOverrideCoords = useCallback(() => {

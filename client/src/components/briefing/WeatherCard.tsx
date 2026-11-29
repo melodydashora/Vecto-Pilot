@@ -63,7 +63,7 @@ export function WeatherCard({ weatherData, timezone }: WeatherCardProps) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="text-sm text-gray-600" role="status">Weather temporarily unavailable for this snapshot — new strategy is waiting for a complete briefing.</div>
+          <div className="text-sm text-gray-600" role="status">Weather temporarily unavailable for this location.</div>
         </CardContent>
       </Card>
     );

@@ -70,16 +70,21 @@ beforeEach(async () => {
 });
 afterAll(async () => { await pg?.close(); });
 
-test('initial setup requires saved rules and service selection, without inferring eligibility', async () => {
+test('initial setup pins profile-derived defaults without inferring service selection or writing rules', async () => {
   const ready = await request(app).get('/runs/setup');
   expect(ready.status).toBe(200);
   expect(ready.body).toMatchObject({ ready: true, settingsRevision: 1, rulesVersion: 1, currentRun: null, profile: { selectedServices: ['economy'] } });
   await pg.exec('UPDATE driver_profiles SET selected_services = NULL; DELETE FROM offer_rulesets');
-  const held = await request(app).get('/runs/setup');
-  expect(held.body.ready).toBe(false);
-  expect(held.body.missingFields).toEqual(expect.arrayContaining(['profile.selectedServices', 'offerRules']));
-  expect((await start(intent())).status).toBe(409);
-  expect((await pg.query('SELECT count(*)::int AS n FROM main_run_admissions')).rows[0].n).toBe(0);
+  const defaults = await request(app).get('/runs/setup').expect(200);
+  expect(defaults.body).toMatchObject({ ready: true, missingFields: [], rulesSource: 'profile_defaults', profile: { selectedServices: null } });
+  const result = await start(intent({ expectedRulesHash: defaults.body.rulesHash, expectedRulesSource: 'profile_defaults' }));
+  expect(result.status).toBe(201);
+  expect(result.body.configuration).toMatchObject({ profile: { selected_services: null },
+    rules: { source: 'profile_defaults', config: defaults.body.rules, hash: defaults.body.rulesHash, version: 1 } });
+  await expect(assertCurrentMainRun(auth, result.body.runId)).resolves.toBeTruthy();
+  expect((await pg.query('SELECT * FROM offer_rulesets')).rows).toHaveLength(0);
+  await request(app).put('/rules-api/rules').send({ config: defaults.body.rules, expected_version: null }).expect(200);
+  await expect(assertCurrentMainRun(auth, result.body.runId)).rejects.toMatchObject({ code: 'main_run_superseded' });
 });
 
 test('legacy saved setup can Continue without changes and retains null selection in storage and the receipt', async () => {

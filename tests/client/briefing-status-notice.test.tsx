@@ -56,7 +56,7 @@ test('only confirmed gathering shows the slow notice after 45 seconds', () => {
   tick(44_999); expect(screen.queryByRole('region', { name: 'Briefing status' })).not.toBeInTheDocument();
   tick(1); expect(screen.getByRole('heading', { name: slowTitle })).toBeVisible();
   expect(screen.getByRole('status')).toHaveTextContent('The latest confirmed status is still gathering data.');
-  expect(screen.getByRole('status')).toHaveTextContent('Strategy requires complete intelligence.');
+  expect(screen.getByRole('status')).toHaveTextContent('You can review available results or open Coach.');
 });
 
 test.each([null, 'synthetic-source'])('does not infer running work from an absent or idle source %s', snapshotId => {

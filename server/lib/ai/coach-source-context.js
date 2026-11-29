@@ -95,6 +95,10 @@ supplied Briefing generation. A newer updated_at caused by venue progress cannot
 establish that match. Treat unverified or superseded text as historical context.
 A matching receipt proves source lineage, not present-day relevance or suitability
 for a different Coach location; saved_context_source remains historical.
+event_updates is the subsequent civic and campus event search for the same
+Briefing generation and market. A completed list includes the verified saved
+market events at its update time. Pending or failed follow-up leaves the
+original Briefing evidence available. Strategy used its original saved input.
 Recent offer decisions belong to the Offer Analyzer. Discuss their evidence and
 longitudinal patterns; never OCR a new offer or issue a new ACCEPT/REJECT/CANCEL
 verdict. Quick and deep analysis evidence belongs to the same recorded offer; preserve its
@@ -132,6 +136,7 @@ ${JSON.stringify({
       saved_context_source: context.savedContextSource,
     }),
     briefing: record,
+    event_updates: context.eventUpdates ?? null,
     school_calendar_context: schoolCalendarContext(snapshotRecord, record, context.savedContextSource),
     navigation_context: navigationContext(context),
     strategy: context.strategy ?? null,

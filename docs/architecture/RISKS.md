@@ -205,8 +205,8 @@
 | **Likelihood** | Very Likely |
 | **Impact** | Medium — running costs without revenue |
 | **Severity** | MEDIUM |
-| **Current state** | No pricing tiers, no payment integration, no subscription management. |
-| **Remediation** | Define pricing tiers. Integrate Stripe. Implement usage-based billing for LLM calls. |
+| **Current state** | An optional [Stripe sandbox integration](BILLING.md) supports subscription Checkout and entitlement reconciliation. Product pricing and live billing remain open. |
+| **Remediation** | Decide product pricing and whether to meter usage before enabling live billing. |
 | **Owner** | Product |
 
 ---

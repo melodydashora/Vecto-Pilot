@@ -20,8 +20,8 @@ jest.mock('@/lib/offer-local-date', () => ({ todayForDriver: () => '2026-09-29' 
 jest.mock('react-router-dom', () => ({ useNavigate: () => jest.fn() }));
 jest.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: jest.fn() }) }));
 jest.mock('@/components/offer-analyzer/SetupCard', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/offer-analyzer/OffersCard', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/offer-analyzer/OffersDecisionChart', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/offer-analyzer/OffersCard', () => ({ __esModule: true, default: () => <section aria-label="Synthetic daily offers" /> }));
+jest.mock('@/components/offer-analyzer/OffersDecisionChart', () => ({ __esModule: true, default: () => <section aria-label="Synthetic chart" /> }));
 jest.mock('@/components/offer-analyzer/GeographyCard', () => ({ __esModule: true, default: () => <p>Saved avoidance controls</p> }));
 jest.mock('@/components/offer-analyzer/controls', () => ({
   SliderRow: ({ label, value, onChange }: any) => <label>{label}<input type="range" value={value}
@@ -40,6 +40,36 @@ beforeEach(() => {
   global.fetch = jest.fn(async () => response(DEFAULT_OFFER_RULESET_CONFIG)) as unknown as typeof fetch;
 });
 afterEach(cleanup);
+
+const tab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
+test('data remains accessible while rules load or fail and the error stays in Options', async () => {
+  let fail!: (value: unknown) => void;
+  global.fetch = jest.fn(async () => new Promise(resolve => { fail = resolve; })) as unknown as typeof fetch;
+  render(<OfferAnalyzerPage />);
+  tab('Daily Offers');
+  expect(screen.getByRole('region', { name: 'Synthetic daily offers' })).toBeTruthy();
+  expect(screen.queryByRole('status', { name: 'Loading offer rules' })).toBeNull();
+  fail({ ok: false, status: 503 });
+  await screen.findByText('Could not load your offer rules.');
+  tab('Charts');
+  expect(screen.getByRole('region', { name: 'Synthetic chart' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  tab('Options');
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+});
+test('Options drafts survive visits to results and remain hidden while reading data', async () => {
+  render(<OfferAnalyzerPage />);
+  const slider = await screen.findByRole('slider', { name: 'Rider rating floor' });
+  fireEvent.change(slider, { target: { value: '4.75' } });
+  tab('Daily Offers');
+  expect(screen.queryByRole('slider')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Choose services in Preferences' })).toBeNull();
+  tab('Charts');
+  expect(screen.queryByRole('button', { name: 'Save and review' })).toBeNull();
+  tab('Options');
+  expect((screen.getByRole('slider', { name: 'Rider rating floor' }) as HTMLInputElement).value).toBe('4.75');
+  expect(finishSave).not.toHaveBeenCalled();
+});
 
 test('the page uses confirmed profile selections, hides unrelated controls, and saves all hidden rules unchanged', async () => {
   const config = JSON.parse(JSON.stringify(DEFAULT_OFFER_RULESET_CONFIG));

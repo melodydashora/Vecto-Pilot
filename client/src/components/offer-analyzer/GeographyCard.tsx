@@ -4,7 +4,7 @@
 // place_id with 6-decimal coords from Places, never typed coordinates and never
 // code constants (zero-hardcoded-locations decision, design §1.4).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -76,31 +76,29 @@ export default function GeographyCard({ form }: Props) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PlaceResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  // Guards a slow earlier response from overwriting a newer one.
-  const searchSeqRef = useRef(0);
 
   const setAvoid = (rules: AvoidRule[]) => form.setValue('avoid', rules, { shouldDirty: true });
 
   useEffect(() => {
     const q = query.trim();
+    setResults([]);
     if (q.length < 3) {
-      setResults([]);
       setIsSearching(false);
       return;
     }
     setIsSearching(true);
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
-      const seq = ++searchSeqRef.current;
       try {
         const res = await fetch(API_ROUTES.OFFER_ANALYZER.PLACES_SEARCH(q), {
           headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+          signal: controller.signal,
         });
         if (!res.ok) throw new Error(`Place search failed (${res.status})`);
         const data = await res.json();
-        if (seq === searchSeqRef.current) setResults(normalizePlaces(data));
+        if (!controller.signal.aborted) setResults(normalizePlaces(data));
       } catch (err) {
-        console.warn('[OfferAnalyzer] place search failed:', err);
-        if (seq === searchSeqRef.current) {
+        if (!controller.signal.aborted) {
           setResults([]);
           toast({
             title: 'Search failed',
@@ -109,10 +107,10 @@ export default function GeographyCard({ form }: Props) {
           });
         }
       } finally {
-        if (seq === searchSeqRef.current) setIsSearching(false);
+        if (!controller.signal.aborted) setIsSearching(false);
       }
     }, 400); // debounce
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); controller.abort(); };
     // toast identity is stable; only re-run on keystrokes.
   }, [query, toast]);
 
@@ -136,9 +134,9 @@ export default function GeographyCard({ form }: Props) {
       <CardHeader className="pb-4">
         <CardTitle className="flex items-center gap-2 text-lg">
           <MapPin className="h-5 w-5 text-red-500" />
-          Geography
+          Places to avoid
         </CardTitle>
-        <CardDescription>Places and directions you don't want to be sent</CardDescription>
+        <CardDescription>Save optional places and directions for your offer rules.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {/* Place search */}
@@ -146,6 +144,7 @@ export default function GeographyCard({ form }: Props) {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <Input
+              aria-label="Search places to avoid"
               placeholder="Search a city, road, or landmark…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}

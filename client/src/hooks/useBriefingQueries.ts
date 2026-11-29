@@ -64,15 +64,6 @@ let coolingOffTimeoutId: ReturnType<typeof setTimeout> | null = null;
 const OWNERSHIP_ERROR_COOLDOWN_MS = 60000;
 let lastOwnershipErrorTime = 0;
 
-async function handleBriefingUnauthorized(response: Response, token: string, signal: AbortSignal) {
-  let reason: string | undefined;
-  try {
-    const body = await response.json();
-    if (typeof body?.error === 'string' && body.error) reason = body.error;
-  } catch { /* A 401 can arrive without a JSON body. */ }
-  if (!signal.aborted) handleRequestAuthFailure(response.status, token, reason);
-}
-
 function dispatchSnapshotOwnershipError(failedSnapshotId?: string) {
   if (isInCoolingOff) return;
   const now = Date.now();
@@ -285,14 +276,12 @@ export function useBriefingQueries({
         if (signal.aborted) throw error;
         return finishAttempt({ snapshot_id: snapshotId, briefing: {} as any, created_at: '', updated_at: '', generated_at: '', _error: 503 });
       }
-      if (signal.aborted || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== requestToken) {
-        return { snapshot_id: snapshotId, briefing: {} as any, created_at: '', updated_at: '', generated_at: '', _authError: true };
-      }
+      if (!isCurrent()) return staleResponse();
 
       if (!response.ok) {
         if (response.status === 401) {
-          await handleBriefingUnauthorized(response, requestToken, signal);
-          return { snapshot_id: snapshotId, briefing: {} as any, created_at: '', updated_at: '', generated_at: '', _authError: true };
+          handleRequestAuthFailure(response.status, requestToken);
+          return staleResponse();
         }
         if (response.status === 404) {
           try {
@@ -503,8 +492,8 @@ export function useActiveEventsQuery(snapshotId: string | null) {
       if (!isCurrent()) return staleResponse();
       if (!response.ok) {
         if (response.status === 401) {
-          await handleBriefingUnauthorized(response, requestToken, signal);
-          return { events: [], _authError: true };
+          handleRequestAuthFailure(response.status, requestToken);
+          return staleResponse();
         }
         if (response.status === 404) {
           try {

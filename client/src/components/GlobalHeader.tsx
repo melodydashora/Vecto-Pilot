@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useContext, useRef } from "react";
+import React, { useState, useEffect, useCallback, useContext } from "react";
 import {
   MapPin,
   Clock,
@@ -16,8 +16,6 @@ import { useToast } from "@/hooks/useToast";
 import { LocationContext } from "@/contexts/location-context-clean";
 import { useQuery } from "@tanstack/react-query";
 import { QUERY_KEYS } from '@/constants/apiRoutes';
-// 2026-01-15: FAIL HARD - Access critical error setter from CoPilotContext
-import { useRunSetup } from '@/contexts/run-setup-context';
 // 2026-04-05: Hamburger menu for secondary pages (Sign Out, Settings, About, etc.)
 import HamburgerMenu from '@/components/HamburgerMenu';
 
@@ -76,10 +74,6 @@ const GlobalHeaderComponent: React.FC = () => {
   const loc = useContext(LocationContext) as ExtendedLocationContext | null;
   const { toast } = useToast();
 
-  const setup = useRunSetup();
-  const setupRef = useRef(setup);
-  setupRef.current = setup;
-
   // state for display
   const [now, setNow] = useState<Date>(new Date());
   const [timeString, setTimeString] = useState<string>("");
@@ -129,7 +123,7 @@ const GlobalHeaderComponent: React.FC = () => {
   const gpsCoords =
     loc?.currentCoords ??
     loc?.location?.currentCoords ??
-    (loc?.latitude && loc?.longitude
+    (loc?.latitude != null && loc?.longitude != null
       ? { latitude: loc.latitude, longitude: loc.longitude }
       : null);
 
@@ -166,6 +160,10 @@ const GlobalHeaderComponent: React.FC = () => {
   const lastUpdated: Date | null = lastUpdatedRaw
     ? new Date(lastUpdatedRaw)
     : null;
+  // Briefing failures do not revoke a verified GPS fix. A failed location
+  // refresh or permission change retains the previous observation for context.
+  const locationHeld = !!locationError && !locationError.code.startsWith('briefing_');
+  const lastKnown = isLocationResolved && (locationHeld || isUpdating);
 
   // This display clock does not collect location or write snapshots.
   useEffect(() => {
@@ -298,15 +296,7 @@ const GlobalHeaderComponent: React.FC = () => {
         toast({ title: "Refresh unfinished", description: "Your current results are still available. Try again when ready.", variant: "destructive" });
         return;
       }
-      const currentSetup = setupRef.current;
-      if (currentSetup.preferencesConfirmed) {
-        const started = await currentSetup.continueWithSavedPreferences(snapshotId);
-        toast({ title: started ? "Refreshing Strategy" : "Strategy is waiting",
-          description: started ? "Your current results stay available while Strategy and venues update."
-            : "Review preferences, then start Strategy when ready." });
-      } else {
-        toast({ title: "Location and Briefing refreshed", description: "Start Strategy in its component when you’re ready." });
-      }
+      toast({ title: "Location refreshed", description: "Strategy starts automatically when Briefing has usable data and your saved settings are ready." });
     } catch (_err) {
       toast({
         title: "Refresh unfinished",
@@ -429,18 +419,20 @@ const GlobalHeaderComponent: React.FC = () => {
       {/* Location Strip */}
       <div className="bg-black/10 backdrop-blur-sm border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 py-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm">
-              <MapPin className="h-4 w-4" />
-              <span className="font-medium">{formatLocation()}</span>
-              {lastUpdated && <span className="text-white/70 ml-1">({timeAgo(lastUpdated)})</span>}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
+              <MapPin className="h-4 w-4 shrink-0" />
+              <span className="font-medium">{lastKnown && 'Last known location · '}{!isLocationResolved && locationHeld ? 'Location unavailable' : formatLocation()}</span>
+              {lastUpdated && Number.isFinite(lastUpdated.getTime())
+                ? <time className="text-white/80" dateTime={lastUpdated.toISOString()}>({timeAgo(lastUpdated)})</time>
+                : lastKnown && <span className="text-white/80">(time unknown)</span>}
             </div>
             <div className="flex items-center gap-3">
               {/* Location Resolution Indicator - shows when coords + city are available */}
-              {!isLocationResolved ? (
+              {!isLocationResolved || lastKnown ? (
                 <div className="flex items-center gap-1.5 text-xs text-white/70">
                   <div className={`w-2 h-2 bg-orange-400 rounded-full${isUpdating ? ' animate-pulse' : ''}`} />
-                  <span>{isUpdating ? 'getting location...' : 'location unavailable'}</span>
+                  <span>{isUpdating ? 'getting location...' : 'GPS unavailable'}</span>
                 </div>
               ) : (
                 <div className="flex items-center gap-1.5 text-xs text-green-400 font-medium">
@@ -455,7 +447,7 @@ const GlobalHeaderComponent: React.FC = () => {
                 onClick={handleRefreshLocation}
                 disabled={isRefreshing || !refreshGPS || isUpdating}
                 className="text-white hover:bg-white/20 p-1"
-                aria-label="Refresh"
+                aria-label={locationHeld ? "Retry location" : "Refresh"}
                 title={
                   !refreshGPS
                     ? "Location service unavailable"
@@ -470,6 +462,7 @@ const GlobalHeaderComponent: React.FC = () => {
                     isRefreshing || isUpdating ? "animate-spin" : ""
                   }`}
                 />
+                {locationHeld && <span className="ml-1">Retry</span>}
               </Button>
 
               {/* DEV ONLY: Force fresh session button */}

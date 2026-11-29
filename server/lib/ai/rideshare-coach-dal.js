@@ -2,6 +2,7 @@
 // AI Coach Data Access Layer - Full Schema Read/Write Access
 import { db } from '../../db/drizzle.js';
 import { getBriefingReadiness } from '../briefing/briefing-readiness.js';
+import { readCoachEventFollowup } from './coach-event-followup.js';
 import { contextTimestamp, describeStrategyStatus, getCoachContextProgress, strategyContextState } from './coach-context-progress.js';
 import {
   snapshots,
@@ -921,6 +922,7 @@ export class RideshareCoachDAL {
 
       const context = {
         snapshot,
+        eventUpdates: await readCoachEventFollowup(sourceSnapshot, briefing, authenticatedUserId, coachSnapshot),
         ...(coachSnapshot && { sourceSnapshot, savedContextSource }),
         strategy,
         briefing,

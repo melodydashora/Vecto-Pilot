@@ -209,23 +209,22 @@ export default function EventsComponent({ events: savedEvents, isLoading: _isLoa
             className={`bg-gradient-to-r ${categoryColors[category]}`}
             data-testid={`events-category-${category}`}
           >
-            <CardHeader
-              className="pb-2 cursor-pointer hover:opacity-75 transition-opacity"
-              onClick={() => toggleCategory(category)}
-            >
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base flex items-center gap-2">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">
+                <button type="button" aria-expanded={!!expandedCategories[category]}
+                  onClick={() => toggleCategory(category)}
+                  className="flex min-h-11 w-full items-center gap-2 rounded text-left focus-visible:outline">
                   {categoryDisplayNames[category]}
-                  <Badge variant="outline" className="bg-white/70 text-gray-700 border-gray-300 ml-2">
+                  <Badge variant="outline" className="mr-auto bg-white/70 text-gray-700 border-gray-300">
                     {categoryEvents.length}
                   </Badge>
-                </CardTitle>
-                {expandedCategories[category] ? (
-                  <ChevronUp className="w-5 h-5 text-gray-600" />
-                ) : (
-                  <ChevronDown className="w-5 h-5 text-gray-600" />
-                )}
-              </div>
+                  {expandedCategories[category] ? (
+                    <ChevronUp className="w-5 h-5 text-gray-600" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 text-gray-600" />
+                  )}
+                </button>
+              </CardTitle>
             </CardHeader>
 
             {expandedCategories[category] && (

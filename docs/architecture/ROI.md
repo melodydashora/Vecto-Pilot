@@ -223,7 +223,7 @@ The Claude Opus strategy call ($0.27/session) is the single largest per-session 
 |------|--------|
 | LLM cost tracking | NOT IMPLEMENTED (tokens stored, not converted to cost) |
 | Infrastructure cost monitoring | NOT IMPLEMENTED |
-| Revenue model | NOT IMPLEMENTED (no pricing, no payment) |
+| Revenue model | Product pricing is undecided. An optional [Stripe sandbox integration](BILLING.md) supports subscription Checkout and entitlement reconciliation. |
 | Cost optimization (caching) | Partial (coords_cache, places_cache exist) |
 | Usage metering per user | NOT IMPLEMENTED |
 
@@ -233,7 +233,7 @@ The Claude Opus strategy call ($0.27/session) is the single largest per-session 
 
 1. **No cost tracking** — Token counts stored but never converted to dollar amounts.
 2. **No usage metering** — Can't bill per-user or enforce tier limits.
-3. **No payment integration** — No Stripe, no subscription management.
+3. **Live billing** — The current integration accepts sandbox configuration. Product pricing and live checkout remain open.
 4. **Claude Opus dominates cost** — $0.27/session for strategy is disproportionate.
 5. **No briefing sharing** — Every user generates their own briefing, even at same location.
 

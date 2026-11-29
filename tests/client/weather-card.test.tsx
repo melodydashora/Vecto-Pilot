@@ -6,7 +6,7 @@ import { WeatherCard } from '../../client/src/components/briefing/WeatherCard';
 describe('WeatherCard source truth', () => {
   test('failed weather does not claim Strategy used fallback facts', () => {
     render(<WeatherCard weatherData={{ _generationFailed: true }} />);
-    expect(screen.getByText(/Weather temporarily unavailable/).textContent).toContain('new strategy is waiting');
+    expect(screen.getByText(/Weather temporarily unavailable/)).toBeTruthy();
     expect(screen.queryByText(/fallback context/)).toBeNull();
   });
   test('pending partial weather stays visible as loading', () => {

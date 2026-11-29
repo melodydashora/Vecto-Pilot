@@ -21,6 +21,8 @@ export interface AnalyzedOffer {
   total_miles?: number | null;
   total_minutes?: number | null;
   product_type?: string | null;
+  pickup_address?: string | null;
+  dropoff_address?: string | null;
   created_at?: string | null;
   offer_kind?: 'ride' | 'delivery' | null;
   tip_included?: boolean | null;
@@ -252,6 +254,10 @@ export default function OfferOutcomeRow({ offer, onOutcomeSaved, onDraftChange, 
         {!delivery && offer.product_type && <span className="text-xs text-gray-400">{offer.product_type}</span>}
         {offer.shortcut_system && <span className="ml-auto text-[10px] font-mono text-gray-400" title="Automation client that sent this offer">{offer.shortcut_system}</span>}
       </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        <dt>Pickup</dt><dd className="min-w-0 break-words">{offer.pickup_address?.trim() || 'Not recorded'}</dd>
+        <dt>Dropoff</dt><dd className="min-w-0 break-words">{offer.dropoff_address?.trim() || 'Not recorded'}</dd>
+      </dl>
       {(isRemoved ? onRestore : onRemove) && (
         <div className="space-y-2">
           {removalError && <p role="alert" className="text-sm text-red-700">{removalError}</p>}

@@ -5,7 +5,7 @@ import { render, screen, act, fireEvent, cleanup } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TextEncoder, TextDecoder } from 'node:util';
 Object.assign(globalThis, { TextEncoder, TextDecoder });
-const { MemoryRouter, Routes, Route } = await import('react-router-dom');
+const { MemoryRouter, Routes, Route, useLocation: useRouterLocation } = await import('react-router-dom');
 import { STORAGE_KEYS, SESSION_KEYS } from '@/constants/storageKeys';
 import { API_ROUTES } from '@/constants/apiRoutes';
 import type { AuthApiResponse } from '@/types/auth';
@@ -295,6 +295,11 @@ describe('VP-006 provided cache and auth transition races', () => {
 });
 
 describe('returning to a saved session', () => {
+  function SavedCoach() {
+    const { pathname, search, hash } = useRouterLocation();
+    return <p>{pathname}{search}{hash}</p>;
+  }
+
   function mountSavedRoute(entry = '/co-pilot/strategy') {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
     clients.push(client);
@@ -302,7 +307,7 @@ describe('returning to a saved session', () => {
       <MemoryRouter initialEntries={[entry]}><Routes>
         <Route path="/" element={<AuthRedirect />} />
         <Route path="/co-pilot/strategy" element={<ProtectedRoute><p>Saved Strategy fixture</p></ProtectedRoute>} />
-        <Route path="/co-pilot/coach" element={<ProtectedRoute><p>Saved Coach fixture</p></ProtectedRoute>} />
+        <Route path="/co-pilot/coach" element={<ProtectedRoute><SavedCoach /></ProtectedRoute>} />
         <Route path="/auth/sign-in" element={<SignInPage />} />
       </Routes></MemoryRouter>
     </AuthProvider></QueryClientProvider>);
@@ -316,17 +321,18 @@ describe('returning to a saved session', () => {
     jest.mocked(fetch).mockImplementationOnce((_url, options) => new Promise((_resolve, reject) => {
       options!.signal!.addEventListener('abort', () => reject(new DOMException('Timed out', 'AbortError')), { once: true });
     })).mockResolvedValueOnce(response(savedIdentity));
-    mountSavedRoute('/co-pilot/coach'); await flush();
+    const coachUrl = '/co-pilot/coach?from=check#section';
+    mountSavedRoute(coachUrl); await flush();
     const email = screen.getByLabelText('Email');
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
-    expect(screen.queryByText('Saved Coach fixture')).not.toBeInTheDocument();
+    expect(screen.queryByText(coachUrl)).not.toBeInTheDocument();
     fireEvent.change(email, { target: { value: 'driver@example.invalid' } });
     await act(async () => { jest.advanceTimersByTime(15000); });
     expect(screen.getByLabelText('Email')).toBe(email);
     expect(email).toHaveValue('driver@example.invalid');
     expect(screen.getByRole('button', { name: 'Sign out of saved account' })).toBeEnabled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue saved sign-in' })); });
-    expect(screen.getByText('Saved Coach fixture')).toBeInTheDocument();
+    expect(screen.getByText(coachUrl)).toBeInTheDocument();
     expect(jest.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([API_ROUTES.AUTH.ME, API_ROUTES.AUTH.ME]);
   });
 

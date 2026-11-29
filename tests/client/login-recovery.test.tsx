@@ -342,6 +342,36 @@ describe('recovering the exact committed login', () => {
 });
 
 describe('Google completion recovered without code replay', () => {
+  it('shows sign-in when the saved session at a reopened Google callback has expired', async () => {
+    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'synthetic-A');
+    jest.mocked(fetch).mockResolvedValue(response(401));
+    mount('/auth/google/callback?code=used-code&state=synthetic-state', true); await flush();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
+    expect(jest.mocked(fetch).mock.calls.every(([url]) => url === API_ROUTES.AUTH.ME)).toBe(true);
+  });
+
+  it.each([API_ROUTES.AUTH.ME, API_ROUTES.AUTH.PROFILE])('returns directly to sign-in when %s rejects the Google terms session', async expiredEndpoint => {
+    const incoming = { ...fixture(), isNewUser: true, profile: { ...fixture().profile!, termsAccepted: false } };
+    const stalledBody = jest.fn(() => new Promise(() => {}));
+    jest.mocked(fetch).mockImplementation(async url => {
+      if (url === API_ROUTES.AUTH.GOOGLE_CALLBACK) return response(200, incoming);
+      if (url === expiredEndpoint) return { ...response(401), json: stalledBody };
+      if (url === API_ROUTES.AUTH.ME) return response(200, incoming);
+      throw new Error('Unexpected request');
+    });
+    mount('/auth/google/callback?code=first-code&state=synthetic-state'); await flush();
+    fireEvent.click(screen.getByRole('checkbox'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Accept & Continue' })); });
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.PENDING_LOGOUT_TOKEN)).toBeNull();
+    expect(stalledBody).not.toHaveBeenCalled();
+    expect(jest.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
+      API_ROUTES.AUTH.GOOGLE_CALLBACK, API_ROUTES.AUTH.ME, ...(expiredEndpoint === API_ROUTES.AUTH.PROFILE ? [expiredEndpoint] : []),
+    ]);
+  });
+
   it('rechecks a completed callback session after reload without replaying its consumed code', async () => {
     localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'synthetic-A');
     jest.mocked(fetch).mockResolvedValueOnce(response(200, fixture()));

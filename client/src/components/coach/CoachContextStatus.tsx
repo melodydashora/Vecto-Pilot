@@ -12,6 +12,7 @@ export interface CoachContextProgress {
   snapshot: SourceState;
   strategy: SourceState & { created_at: string | null };
   briefing: SourceState;
+  event_updates?: SourceState;
   offers: SourceState & { count: number; limit: number };
 }
 
@@ -28,7 +29,7 @@ function at(value: string | null | undefined, sourceTimezone?: string | null) {
 }
 
 export function CoachContextReadout({ progress }: { progress: CoachContextProgress }) {
-  const failed = [progress.snapshot, progress.strategy, progress.briefing, progress.offers].some(source => ['failed', 'read_failed'].includes(source.state));
+  const failed = [progress.snapshot, progress.strategy, progress.briefing, progress.offers, progress.event_updates].some(source => source && ['failed', 'read_failed'].includes(source.state));
   return <section className="mb-4 rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Coach saved context">
     <p className="font-medium">Coach reads the latest saved information with each question.</p>
     {['missing', 'pending', 'partial'].includes(progress.strategy.state) && <p className="mt-1">You can ask about the available information without starting Strategy.</p>}
@@ -37,6 +38,7 @@ export function CoachContextReadout({ progress }: { progress: CoachContextProgre
       <div><dt className="inline font-medium">Strategy: </dt><dd className="inline">{labels[progress.strategy.state] || 'Unverified'} · updated {at(progress.strategy.updated_at, progress.strategy.timezone)}</dd></div>
       <div><dt className="inline font-medium">Briefing: </dt><dd className="inline">{labels[progress.briefing.state] || 'Unverified'} · {progress.briefing.generated_at ? `generated ${at(progress.briefing.generated_at, progress.briefing.timezone)}` : `updated ${at(progress.briefing.updated_at, progress.briefing.timezone)}`}</dd></div>
       <div><dt className="inline font-medium">Recent offers: </dt><dd className="inline">{progress.offers.state === 'available' ? `${progress.offers.count} recent (up to ${progress.offers.limit})` : labels[progress.offers.state] || 'Unverified'} · updated {at(progress.offers.updated_at)}</dd></div>
+      {progress.event_updates && <div><dt className="inline font-medium">Event follow-up </dt><dd className="inline">{labels[progress.event_updates.state] || 'Unavailable'} · updated {at(progress.event_updates.updated_at, progress.event_updates.timezone)}</dd></div>}
     </dl>
     {failed && <p role="alert" className="mt-2 text-red-700 dark:text-red-400">Some sources failed. You can still ask about the saved information available.</p>}
     <p className="mt-2 text-xs text-muted-foreground">Saved sources checked {at(progress.read_at, progress.snapshot.timezone)}. Each question reads them again; later updates are available on your next question.</p>

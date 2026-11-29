@@ -60,19 +60,21 @@ describe('briefing retry lifecycle without SSE',()=>{
  });
 });
 
-const deferred = () => { let resolve!: (value: unknown) => void; const promise = new Promise<unknown>(r => { resolve = r; }); return { promise, resolve }; };
+const deferred = <T = unknown,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r; }); return { promise, resolve }; };
 it.each([401, 403, 503])('only a 401 from the aggregate signals rejection of the captured credential (HTTP %s)', async status => {
   const authError = jest.fn();
   window.addEventListener('vecto-auth-error', authError);
   try {
-    jest.mocked(fetch).mockResolvedValue(response({ error: 'session_expired' }, status));
+    const readBody = jest.fn(() => deferred().promise);
+    jest.mocked(fetch).mockResolvedValue({ ...response({}, status), json: readBody });
     mount();
     await tick();
     if (status === 401) {
       expect(authError).toHaveBeenCalledTimes(1);
       expect((authError.mock.calls[0][0] as CustomEvent).detail).toEqual({
-        status: 401, token: 'synthetic', error: 'session_expired',
+        status: 401, token: 'synthetic', error: 'unauthorized',
       });
+      expect(readBody).not.toHaveBeenCalled();
     } else {
       expect(authError).not.toHaveBeenCalled();
     }
@@ -80,15 +82,27 @@ it.each([401, 403, 503])('only a 401 from the aggregate signals rejection of the
     window.removeEventListener('vecto-auth-error', authError);
   }
 });
-it.each([401,404])('a late %s JSON body cannot invalidate a newer sign-in',async status=>{
+it('a late 401 response cannot invalidate a newer sign-in', async () => {
+  const reply = deferred<Response>();
+  const authError = jest.fn();
+  window.addEventListener('vecto-auth-error', authError);
+  try {
+    jest.mocked(fetch).mockReturnValue(reply.promise);
+    mount(); await tick();
+    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'new-session');
+    await act(async () => { reply.resolve(response({}, 401)); }); await tick();
+    expect(authError).not.toHaveBeenCalled();
+  } finally { window.removeEventListener('vecto-auth-error', authError); }
+});
+it('a late 404 JSON body cannot invalidate a newer sign-in',async ()=>{
  const body = deferred();
  const authError=jest.fn(), ownershipError=jest.fn();
  window.addEventListener('vecto-auth-error',authError); window.addEventListener('snapshot-ownership-error',ownershipError);
  try {
-  jest.mocked(fetch).mockResolvedValue({ok:false,status,json:()=>body.promise} as Response);
+  jest.mocked(fetch).mockResolvedValue({ok:false,status:404,json:()=>body.promise} as Response);
   mount(); await tick();
   localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN,'new-session');
-  await act(async()=>{body.resolve({error:status===401?'unauthorized':'snapshot_not_found'});}); await tick();
+  await act(async()=>{body.resolve({error:'snapshot_not_found'});}); await tick();
   expect(authError).not.toHaveBeenCalled(); expect(ownershipError).not.toHaveBeenCalled();
  } finally { window.removeEventListener('vecto-auth-error',authError); window.removeEventListener('snapshot-ownership-error',ownershipError); }
 });
