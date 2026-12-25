@@ -1,11 +1,10 @@
 # Tests
 
-Updated October 4, 2026. Run commands from the checkout you are verifying.
+Browser and Node test pointers updated December 25, 2026. Run commands from the checkout you are verifying.
 Jest excludes nested `.worktrees/` and `.config/` copies relative to that checkout.
 
 `npm run verify` is the repeatable local/CI gate: JSON syntax, lint, typecheck,
-backend tests, Node FAA/airport fixtures, Offer Analyzer and venue-feedback
-API/PGlite fixtures, client tests, dedicated UI harnesses, startup-tool fixtures,
+backend tests, Node fixtures, Offer Analyzer and venue-feedback API/PGlite fixtures, client tests, dedicated UI harnesses, startup-tool fixtures,
 and the production client build. It stops at the first
 failure. The **Verify** GitHub workflow runs this
 command on a fresh checkout with development dependencies installed and no
@@ -35,9 +34,9 @@ npm run typecheck
 npm run guard:json
 ```
 
-`test:unit` runs JavaScript Jest tests. `test:node` runs the two existing
-FAA/airport `*.node.test.mjs` fixture suites; their provider fetches are replaced
-with synthetic responses. `test:offers:api` runs the actual Offer Analyzer router/DAL and
+`test:unit` runs JavaScript Jest tests. `test:node` runs the airport and
+Offer Analyzer attempt audit fixtures matching `*.node.test.mjs` under
+`tests/briefing/` and `tests/offers/`. `test:offers:api` runs the actual Offer Analyzer router/DAL and
 SQL against disposable in-memory PGlite; it never connects to the workspace
 database. `test:feedback:api` does the same for venue-feedback and saved-block
 routers, with provider/learning calls replaced by fixtures. `test:client` runs TypeScript/TSX tests with
@@ -67,12 +66,16 @@ These are the existing configured fixture groups included by `verify`:
 | Entrypoint | Selection | Isolation |
 | --- | --- | --- |
 | `test:unit` | `jest.config.js`, JavaScript Jest suites | Mocked providers/DB or in-memory PGlite; real-DB opt-in must stay unset |
-| `test:node` | `tests/briefing/*.node.test.mjs` | Node test runner, mocked FAA fetches and pure airport mapping |
+| `test:node` | `tests/briefing/*.node.test.mjs` and `tests/offers/*.node.test.mjs` | Airport and Offer Analyzer fixtures |
 | `test:offers:api` | `tests/offers/jest.api.config.cjs` | Real Offer Analyzer router/DAL against in-memory PGlite |
 | `test:feedback:api` | `tests/feedback/jest.api.config.cjs` | Real venue-feedback/saved-block routers against in-memory PGlite |
 | `test:client` | `jest.client.config.js`, TypeScript/TSX Jest suites | jsdom and synthetic transports; dedicated harness paths excluded |
 | `test:client:harness` | Offer Analyzer records UI, feedback UI, Settings, airport UI configs under `tests/` | Four sequential jsdom/CommonJS harnesses, one owner per suite |
 | `test:startup` | `tests/startup/test_*.py` | Temporary Codex homes, synthetic credentials, SQLite fixtures and fake executables; no real agent session |
+
+The [built-client driver flow](e2e/README.md) runs separately after the build
+with intercepted requests and synthetic location data. It needs Chromium and
+does not need the gateway.
 
 The following entrypoints require a prepared external target or perform
 operational mutations. They remain explicit checks outside `verify`:
@@ -82,7 +85,7 @@ operational mutations. They remain explicit checks outside `verify`:
 | `jest.integration.config.js` | `blocksApi.test.js` boots the gateway/migrations; `tactical-planner-cache.test.js` writes/deletes actual DB rows; guarded by `VECTO_RUN_DATABASE_TESTS=1` |
 | `tests/briefing/jest.postgres.config.cjs` | Requires disposable `127.0.0.1:55432/vecto_preview`; verifies actual PostgreSQL lock contention |
 | `tests/feedback/jest.postgres.config.cjs` | Same explicit disposable PostgreSQL target; real locking, writes and cleanup |
-| `playwright.config.ts`, `tests/e2e/*.spec.ts` | Browser flows expect an already running gateway; `test:e2e` currently selects `copilot.spec.ts` |
+| `tests/e2e/copilot.spec.ts`, `tests/e2e/f1-f2-verification.spec.ts` | These browser flows expect an already running gateway; `test:e2e` currently selects `copilot.spec.ts` |
 | `tests/scripts/smoke-test.js`, `preflight-check.js` | Read running-server endpoints or supplied database metadata |
 | `tests/run-all-tests.js`, `run-all-phases.js`, `gateway/test-routing.js`, `eidolon/test-sdk-integration.js`, `triad/test-pipeline.js`, `phase-c-infrastructure.js` | Legacy/manual running-service checks, including real pipeline requests; not isolated fixture groups |
 | `tests/verify-startup.sh`, `tests/scripts/toggle-rls.js` | Operational helpers that kill/start services or alter DB RLS; not test fixtures and not part of the quality gate |

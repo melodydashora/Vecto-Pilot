@@ -60,12 +60,12 @@ Sources: [early health mounts](../server/bootstrap/health.js),
 | GET | `/api/location/weather` | `location.js` | Current weather + forecast |
 | GET | `/api/location/airquality` | `location.js` | AQI data |
 | POST | `/api/location/snapshot` | `location.js` | Save location snapshot |
-| POST | `/api/location/news-briefing` | `location.js` | Generate briefing for the authenticated driver's explicitly admitted snapshot/run |
+| POST | `/api/location/news-briefing` | `location.js` | Prepare Briefing for an owned source snapshot or a matching admitted run |
 | GET | `/api/snapshot/:id` | `snapshot.js` | Fetch snapshot data |
 
-All `/api/location` routes use the router's authentication guard. The legacy
-`news-briefing` entry also checks owned MAIN run/snapshot lineage before generation;
-it is not an independent start trigger. See
+All `/api/location` routes use the router's authentication guard. The
+`news-briefing` handler allows an owned upstream source when no run ID is
+supplied. A supplied run ID must match its snapshot. See
 [location routes](../server/api/location/location.js) and
 [MAIN admission](../server/lib/main-run-admission.js).
 
@@ -78,7 +78,8 @@ it is not an independent start trigger. See
 | GET | `/api/main-runs/setup` | `main-runs.js` | Read current session, source, Briefing readiness, preferences and prior run |
 | POST | `/api/main-runs/continue` | `main-runs.js` | Admit the first eligible Strategy or a manual refresh using a verified source and an idempotent request ID |
 | POST | `/api/blocks-fast` | `blocks-fast.js` | Start generation for the admitted run and snapshot |
-| GET | `/api/blocks-fast` | `blocks-fast.js` | Get blocks for snapshot |
+| GET | `/api/blocks-fast` | `blocks-fast.js` | Can generate missing venues for an admitted snapshot |
+| GET | `/api/blocks-fast/saved` | `blocks-fast.js` | Reload saved recommendations and feedback without generation |
 | GET | `/api/blocks/strategy/:snapshotId` | `content-blocks.js` | Get strategy with timing metadata |
 | GET | `/api/strategy/:snapshotId` | `strategy.js` | Get strategy status |
 | GET | `/events/strategy` (also `/events/briefing`, `/events/blocks`, `/events/phase`, `/events/offers`) | `strategy-events.js` | SSE for progress updates |
@@ -146,7 +147,7 @@ Source for note deletion and conversation/context routes:
 | Method | Path | Handler | Auth | Purpose |
 |--------|------|---------|------|---------|
 | POST | `/api/hooks/translate` | `hooks/translate.js` | No (device_id field + limiter) | Siri translation hook |
-| POST | `/api/strategy/tactical-plan` | `strategy/tactical-plan.js` | Yes | Tactical plan |
+| POST | `/api/strategy/tactical-plan` | `strategy/tactical-plan.js` | Yes | Retired. Returns 410 `tactical_plan_retired` |
 | GET | `/api/memory` (+ `/stats`, `/rules`, `/session/:sessionId`); POST `/api/memory`; PATCH `/api/memory/:id` | `memory/index.js` | Operator/service account after authentication | Claude memory table API |
 | GET | `/api/traffic/incidents` | `traffic/index.js` | Yes | discovered_traffic cache read |
 | GET | `/api/admin/offer-monitor`; POST `/api/admin/query` | `admin/monitor.js` | Agent bridge token only | Read-only prod monitor / query bridge |
@@ -212,10 +213,13 @@ Supplied invalid/unreadable personal rules fail closed. Device labels are not id
 
 ## SSE (Server-Sent Events) Endpoints
 
+The [gateway](../gateway-server.js) skips the [Strategy event router](../server/api/strategy/strategy-events.js)
+in autoscale mode. See the [Strategy API guide](../server/api/strategy/README.md)
+for polling and recovery. Coach streaming uses its own handler.
+
 | Path | Handler | Events |
 |------|---------|--------|
-| `/events` | `events.js` | `phase_change`, `strategy_complete` |
-| `/api/strategy/events` | `strategy-events.js` | Strategy progress |
+| `/events/strategy`, `/events/briefing`, `/events/blocks`, `/events/phase` | `strategy-events.js` | Owned snapshot progress. Refetch persisted state. |
 | POST `/api/chat` | `chat.js` | Chat streaming |
 | `/events/offers` | `strategy-events.js` | `offer_analyzed` (per-user; Offer Analyzer) |
 
@@ -255,6 +259,7 @@ server/api/
 │   ├── vector-search.js → /api/vector-search/*
 │   └── index.js
 ├── strategy/
+│   ├── main-runs.js     → /api/main-runs/*
 │   ├── blocks-fast.js   → /api/blocks-fast
 │   ├── strategy.js      → /api/strategy/*
 │   ├── content-blocks.js → /api/blocks/*

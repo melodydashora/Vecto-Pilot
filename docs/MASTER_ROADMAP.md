@@ -1,60 +1,181 @@
-# Vecto Pilot - Master Roadmap & Backlog
+# Vecto Pilot release plan
 
-*This document serves as the "Single Pane of Glass" for all pending work across the Vecto Pilot ecosystem. It aggregates and categorizes the 1,200+ pending items from `DOC_DISCREPANCIES.md`, `coach-inbox.md`, and inline codebase TODOs.*
+**December 25, 2026 · Production acceptance is open.** The merged build passes
+the main test suite. We still need evidence from the published revision, a signed-in
+driver and the supported phones. The most useful next result is **one complete
+drive-planning session** with a usable destination, a Coach reply and no extra
+Strategy run when the phone moves.
 
----
+[Release checks](#release-checks) · [Definition of ready](#definition-of-ready) ·
+[Document review](#document-review) · [Remaining work](#remaining-work)
 
-## 🛑 Workstream 1: Critical Infrastructure & Security
-**Source:** `DOC_DISCREPANCIES.md` (P0/P1), `SECURITY.md`
-These are blocking issues that affect production stability or security.
+## What we know
 
-- **Missing Production Secrets:** `VECTO_AGENT_SECRET` is missing in the Replit production environment, breaking agent auth. (D-092; D-093 `TOKEN_ENCRYPTION_KEY` retired with the Uber integration 2026-09-13)
-- [x] **Standard JWT Migration:** Migrated from custom HMAC-SHA256 (`userId.signature`) to standard JWT (HS256, claims sub/iat/exp/iss/aud) via `server/lib/jwt.js` using the `jose` library. Dual-verify dispatch in `server/middleware/auth.js` routes by token segment count for zero-forced-logout transition; legacy HMAC verifier deletion deferred to Phase 1.5 PR (~T+24h post-deploy when matrixLog `[AUTH] [LEGACY_HMAC_USED]` count drops to 0). RS256 (asymmetric, for third-party verifier integrations) staged as Phase 2 PR. Discovered + consolidated a 53-line duplicate HMAC verifier in `server/api/location/location.js` that would have silently broken on JWTs without consolidation (Rule 9). Plan: `docs/review-queue/PLAN_auth003_jwt_migration-2026-05-03.md`. (AUTH-003 — relabeled from ARCH-001; the session-table-split item retained ARCH-001 in DOC_DISCREPANCIES.md to avoid tracker collision)
-- **Payload & Timeout Limits:** Fix the 90s timeout dropping high-impact events and the 413 "Payload Too Large" errors occurring during image uploads. (D-099, D-100)
-- **Concierge Rate Limiting:** Prevent unlimited feedback submissions and secure the Concierge API against abuse. (CM-5)
-- [x] **Split-Brain Governance:** Audited and reconciled `CLAUDE.md` against the `GEMINI.md` mandates 2026-05-03. Reversed the false "109 sub-READMEs deleted" rule (verified 89+ exist), aligned both docs on `claude_memory` as the canonical "unfinished work" surface (replacing retired `pending.md`), corrected GEMINI.md's "both Helium" DB claim. Swept 12 stale `pending.md` citations across canonical docs. Added structural `pending-md-drift` lint to `scripts/check-standards.js` with timestamp-pattern exemption for immutable historical files. Case-collision duplicate files (`DECISIONS.md`/`decisions.md`, etc.) logged as D-104 + claude_memory for next-session resolution. (COMPLETED — feat/workstream1-governance-audit)
+| Evidence | Boundary |
+|---|---|
+| Merged application [109c1ffa](https://github.com/melodydashora/Vecto-Pilot/commit/109c1ffafde80e408dbd3a21b70603cd7e9e2aba) | A clean install and `npm run verify` passed 3,982 tests and built the client. Two further Node files passed 13 tests. Nine [Chromium scenarios](../tests/e2e/README.md) passed with intercepted requests. |
+| [Startup recovery](architecture/DATABASE_BOOTSTRAP.md) | The existing follow-up table, rollback, concurrent starts and restart were tested with disposable databases. Check the production migration receipt and restart separately. Never drop the queue to make startup pass. |
+| [Service and dependency review](architecture/audits/2026-12-25-dependencies-and-api-checks.md) | The reported package versions were cleared in the workspace scan. OpenAI text and scoring succeeded on retest with the updated workspace key. Production configuration, voice and a full ranking need their own evidence. |
+| Public reads at 09:48 UTC, before Git synchronization | The root and `/ready` returned 200 READY, `/health` returned 200 OK, `/healthz` returned 404 and automated sign-in returned 403. A readiness response identifies neither the revision nor the browser experience. |
+| Separate [standards checker](../scripts/check-standards.js) | Exit 1 with 15 errors and 26 warnings. All 15 flagged lines existed at `ec98b15a`. Twelve concern provider URLs and three concern rounding in a timezone lookup key, a traffic incident identifier and venue debug output. These are separate from dependency advisories. |
 
-## 🚗 Workstream 2: Platform Integrations — CLOSED 2026-09-13
-Vecto Pilot has no relationship with Uber (or any platform) and is platform-neutral for
-rideshare and delivery drivers. The Uber OAuth integration and `UBER_INTEGRATION_TODO.md`
-were removed at Melody's direction. Earnings analytics, if built, will be driven by the
-offers and outcomes drivers record in the app (`offer_intelligence`, `offer_outcomes`),
-not by any platform API.
+## Release checks
 
-## 🧠 Workstream 3: AI Coach & Pipeline Reliability
-**Source:** `coach-inbox.md`, Codebase TODOs
-Improvements to the core AI strategy engine and conversation memory.
+Work in order. Engineering owns reproduction, fixes, tests, documentation and
+evidence. Melody owns product choices and release scope. Melody and Claude retain
+phone shortcut ownership. Engineering can run the next isolated checks while
+device access or a production receipt is pending.
 
-- **Resilience:** Add a streaming fallback so the Coach doesn't completely die if Gemini has an outage. (COACH-H7)
-- **Memory Fixes:** Fix the "fire-and-forget" conversation saving that swallows errors and causes the Coach to silently forget conversations. (COACH-H8)
-- **AI Gatekeeper:** Implement an async background job to have Gemini pre-verify all raw API data (news, traffic) *before* it hits the UI to prevent hallucinations.
-- **Async Waterfall:** Refactor `blocks-fast.js` to use a `202 Accepted` + polling/SSE pattern instead of holding the HTTP connection open for 50 seconds. (ARCH-002)
+| Order | Next work | Passing evidence |
+|---|---|---|
+| 1. Identify the build and protect data | Match the published build and browser bundle to the candidate. Check required service configuration by name, migration receipts, reference rules and airports, startup logs and the unexpected health route result. Rehearse restart and rollback on a disposable copy first. | The intended revision serves sign-in and its assets, the readiness probe stays healthy, repeat boot leaves queued work intact and no crash loop returns. Record the previous working version and schema compatibility before any publish. |
+| 2. Prove identity | Use two authorized test identities. Sign in, save preferences, reload, sign out and switch accounts during pending requests. Exercise each offered sign-in and reset method through actual delivery and one-use expiry. | A returning driver retains settings. A different driver cannot see or change prior GPS, advice, chat, offers or history. Stale requests and revoked sessions cannot write. Hide or fix unavailable methods. |
+| 3. Complete MAIN | On a parked phone, follow the [session rules](architecture/DRIVER_SESSION_RULES.md) and [Strategy API](../server/api/strategy/README.md). Test success, coarse GPS, denied GPS, an incomplete section, a lost response and an unsaved edit. | One fresh session capture, seven confirmed sections from the same generation, then one automatic admission and one dispatch for eligible setup. Zero premature starts. Same-session reload, focus, movement and Coach refresh cause zero extra starts. Replayed requests create no duplicate work. |
+| 4. Make the destination usable | Add a populated venue fixture to [driver flow](../tests/e2e/driver-flow.spec.ts). Exercise an A/B result, no qualifying results, a provider failure and all recommendations dismissed. Then run a real authorized ranking. | Verify place identity, route, hours, readable Directions, dismissal, replacement, undo and reload against the saved ranking. Each empty or failed state explains the next action. Prior advice stays dated and read-only. A planning estimate never appears as guaranteed earnings. |
+| 5. Prove Coach on device | Ask for a destination, open Directions, refresh location, interrupt voice, retry an incomplete stream and switch accounts. Check the compact header and [palette](../UI_SCHEMA_COLOR_PALETTE-DONE.md) on a small phone in both themes. | Voice starts only on request. One send produces one confirmed response, no broken markup, duplicate writes or hidden controls. Coarse GPS exposes accuracy and retry. No IP estimate or old fix substitutes for a new measurement. MAIN stays unchanged. |
+| 6. Prove Offer Analyzer | Follow the [existing acceptance gates](architecture/OFFER_ANALYZER_ROADMAP.md) for each supported capture path. Trace a real capture through the spoken verdict, enrichment, history and separately recorded driver outcome. Interrupt the process after the reply and retry. | The saved rules match the verdict. Time to speech is recorded. A retry cannot duplicate history. Demonstrate recovery of accepted work across a restart or fix the durability gap before claiming reliable history. Verify personal shortcut credentials privately before distribution. |
+| 7. Rehearse release | Test realistic concurrent sessions, provider timeout and recovery, worker interruption and reconnect. Verify polling with event streams disabled in autoscale mode. Check reconnect where streams are enabled. Re-run security, standards, CI and the actual publish build. | No cross-account results, lost accepted writes, duplicate paid calls on replay or silent stuck jobs. Record latency and error rates against agreed limits, verify alerts and rehearse a compatible rollback. Repeat steps 1–6 on the release candidate for affected paths. |
 
-## 🗺️ Workstream 4: Product Features (Rideshare Coach Requests)
-**Source:** `coach-inbox.md`
-Feature requests organically generated by the AI Coach during sessions.
+**First engineering session.** Reconcile the build and probe evidence in step 1.
+In parallel, reproduce the initial all-C case in [StrategyPage](../client/src/pages/co-pilot/StrategyPage.tsx).
+It currently hides the shortlist when the initial filter returns nothing.
+Compare with failed ranking and the existing post-dismissal message. Add the
+missing cases before changing the UI. Run the [built-client check](../tests/e2e/README.md)
+in CI after the build and keep live gateway checks separate.
 
-- **Auto-Detect Translation:** Use STT/Gemini to automatically detect the passenger's language instead of requiring the driver to manually select flags.
-- **Market Exit Warning (Code 6):** Map hard boundaries of the DFW market and flash a massive red warning if a ride offer takes the driver into a "dead zone" with no rides back.
-- **Ghost Toll Detection:** Calculate Distance/Time physics on incoming ride offers. If implied speed is >50mph in certain zones, flag `[TOLLS LIKELY]`.
-- **Text-to-Speech Strategy:** Implement a TTS engine so the driver can hear the tactical strategy aloud while driving.
+## Definition of ready
 
-## 🏨 Workstream 5: Concierge App Polish
-**Source:** `DOC_DISCREPANCIES.md` (Medium/Low)
-UI/UX and performance cleanup for the passenger-facing application.
+**Ready to start a task** means one owner, a reproducible driver scenario or
+document conflict, an identified source, an expected result, the smallest safe
+test environment and a recovery path. Record any missing product decision.
 
-- **State Retention:** Chat history is lost on browser refresh. Needs to be persisted. (CM-8)
-- **Map Enhancements:** Map markers don't cluster in dense areas, and there is no "recenter" button when the passenger scrolls away. (CL-5, CL-11)
-- **Race Conditions:** Fix the duplicate Gemini calls being fired for the same location via `searchNearby()`. (CM-1)
-- **Spatial Indexing:** Add PostGIS/Spatial indexing to the `venue_catalog` to handle lat/lng range queries efficiently. (CM-2)
+**Done for a change** means the original failure is reproduced, the fix and
+negative case pass, the affected guide agrees with code and independent review
+can repeat the checks. Record the commit, environment, time, expected versus
+observed result and remaining limits in the existing work record. Keep private
+evidence and identifiers out of Git.
 
-## 🏗️ Workstream 6: Pipeline Decoupling & Venue Deduplication
-**Source:** Tier 3 Logging Migration architectural discovery
-Resolving severe structural debt and API quota leaks discovered during logging matrix alignment.
+**Ready for real drivers** means every enabled path above has passed on the
+candidate in its intended environment. Any startup loop, account leak, stale
+advice presented as current, missing accepted data, unresolved high-impact
+security issue or unusable core flow holds release. A disabled optional feature
+needs an explicit scope decision and a check that drivers cannot enter it.
+An unknown result stays open. Confirm production after publication before
+closing the release. Documentation progress is measured independently.
 
-- [x] **Step 1: God-File Split:** Shatter `briefing-service.js` into strictly defined pipeline modules (`traffic.js`, `events.js`, `news.js`) orchestrated by a lightweight aggregator to enforce the 9-stage taxonomy. (COMPLETED)
-- [x] **Step 2: Catalog Schema Cleanup:** Eradicated the dead `source_model` telemetry column from `venue_catalog`. Codified the doctrine that AI provenance is pipeline-implicit and should not be stored as per-row operational metadata. Retained `source` and `discovery_source` strictly as write-only supplier telemetry. (COMPLETED)
-- [x] **Step 3: API Cache Enforcement:** Fix Pass 1 in `tactical-planner.js` to enforce catalog-first lookups before executing Places API text searches. Add behavioral tests asserting zero API calls for cached venues (e.g., "Legacy Hall"). (COMPLETED)
+### Repeatable engineering checks
 
----
-*Note: Before executing work, always check the exact line references in `docs/DOC_DISCREPANCIES.md` or `docs/coach-inbox.md` for full context.*
+Use a clean checkout without application secrets. Follow the [test guide](../tests/README.md)
+for prerequisites and the [browser guide](../tests/e2e/README.md) for Chromium.
+
+```sh
+npm ci --include=dev
+npm run verify
+node --experimental-vm-modules --test tests/offer-capture-kind.test.mjs tests/offer-wait-service.test.mjs
+npx playwright test tests/e2e/driver-flow.spec.ts --workers=1 --retries=0 --reporter=line
+node scripts/check-standards.js
+```
+
+Separately reproduce [the publish build](../.replit) in a second clean checkout
+with `npm ci --omit=dev && npm run build:client`. The gateway runs migrations.
+Use a prepared disposable target for destructive and interruption tests.
+Follow [database environment boundaries](architecture/DATABASE_ENVIRONMENTS.md).
+
+## Document review
+
+The [review ledger](plans/document-review.csv) freezes the Git tree at
+`109c1ffa`. It contains **501 Markdown files** and **24 other paths**
+with HTML, TXT, DOCX or PDF extensions. Some are runtime pages, data or personal
+material. They stay outside the edit queue pending classification. All 501
+Markdown blobs are distinct. Similar titles alone give no basis for deletion.
+
+**Review 263 Markdown paths** out of 525 total paths.
+The fixed set exceeds half under either count. Track verified, refactored,
+consolidated and removed totals separately. A retained accurate document earns
+review credit only. **Measure the 50% cleanup target separately.** Continue into
+the remaining 238 Markdown paths where needed. Count only substantive rewrites,
+consolidations and removals. Report any shortfall instead of editing good
+material to meet a quota.
+
+| Batch | Count | Review focus |
+|---|---:|---|
+| 1 | 12 | Release entry points, session rules, Strategy, schema, startup, API and browser evidence |
+| 2 | 64 | Remaining root and docs indexes, preflight cards and plans |
+| 3 | 75 | Remaining architecture guides outside the dated audits and removals |
+| 4 | 57 | Server, migrations, shared contracts, config and schema |
+| 5 | 38 | Client, public and test instructions |
+| 6 | 17 | Research, AI tooling, security plans and data guides |
+
+**Resume batch 1** with the [session rules](architecture/DRIVER_SESSION_RULES.md)
+versus [older Strategy framework](architecture/strategy-framework.md) and
+the [schema guide](architecture/DB_SCHEMA.md) versus [SQL migration ownership](../migrations/README.md).
+Then trace the remaining [route registry](api-routes-registry.md) entries and
+verify the [bootstrap guide](architecture/DATABASE_BOOTSTRAP.md). The September
+handoff points to a missing readiness plan. Preserve that handoff and use the
+current evidence above. The initial link scan found 16 possible misses in 15 files.
+
+The first pass refactored seven guides, including this plan. Edits to the route
+registry and test index are partial and remain open. No files were retired.
+
+1. Work in groups of up to ten paths. Read each full document and the relevant
+   implementation, tests and product decisions. Assign a reader and a purpose.
+   Search code, tooling, configuration, prompts, indexes and links for consumers.
+2. **Verify** accurate unique guidance. **Refactor** misleading guidance in place.
+   **Consolidate** overlapping guidance into a named surviving file. **Remove**
+   only when no unique requirement, evidence or live consumer remains.
+   Record unresolved conflicts as **blocked** with the next check.
+3. Protect owner-authored requirements, agreements, the lexicon, palette, phone
+   assets and historical evidence. Check dynamic readers and external references.
+   Update incoming links and mappings. For each retirement, record the previous
+   revision, exact path, preserved content, rationale and recovery command using
+   the [existing receipt pattern](architecture/removals/2026-09-29-documentation-cleanup.md).
+4. Commit evidence with the batch. Each resolved row needs a source or test and
+   observed result. Use repository-relative paths for receipts and successors.
+   Confirm all active links and run affected tests. Never count a filename scan,
+   a partial pass, a renamed file twice or a blocked row as completion.
+
+```sh
+python3 scripts/document-review.py --links
+python3 scripts/document-review.py --complete
+python3 scripts/document-review.py --changed-half
+```
+
+Run from a checkout containing the baseline commit. The [checker](../scripts/document-review.py)
+validates membership, batch assignments and required evidence. Link output flags
+candidate relative inline targets, excluding fenced examples, URLs and fragments.
+Human review still checks content, anchors and external consumers. The second
+command fails until all six batches are resolved. The third fails until 263
+Markdown paths have a recorded substantive change. Inventory new files
+separately at the next baseline so deleting files cannot shrink this target.
+
+## Remaining work
+
+The December 25 [continuity read](architecture/mcp-server.md) returned 59 open or
+in-progress items. Reconcile each existing ID as reproduced, already addressed
+with proof, duplicate with a surviving ID, decision needed or deferred with a
+reason. The older count of 1,200 mentions mixed different kinds of evidence.
+
+- **Reliability and security** — Triage the 15 standards errors by call site,
+  resolve the warnings, verify legacy authentication retirement and account
+  boundaries, inspect local tool file-sharing safeguards, and recheck development
+  advisories. Preserve precise measured coordinates and keep sensitive location
+  out of logs. Do not relax checks to obtain a passing result.
+- **Data quality** — Test event discovery failure versus verified emptiness,
+  distinct simultaneous venues, airport coverage, route freshness, saved
+  feedback, rule provisioning and monitoring access. Compare schema and reference
+  data separately in each authorized environment.
+- **Other enabled surfaces** — Exercise Bars, Concierge, Welcome, Translation and
+  feedback. Include request limits, image size, timeouts, duplicate requests,
+  guest isolation, map controls and recovery. Validate any enabled billing
+  flow in test mode. Hide unready entry points before release.
+- **Later decisions** — Keep new models, broader platform and vehicle coverage,
+  native background voice, additional scoring policies, translation automation,
+  toll and market warnings, seasonality and new analytics behind core stability.
+  Retain the platform-neutral product boundary. Treat provider fallback,
+  conversation durability, queued generation and indexing as proposals requiring
+  measured evidence.
+
+The [previous roadmap](https://github.com/melodydashora/Vecto-Pilot/blob/109c1ffafde80e408dbd3a21b70603cd7e9e2aba/docs/MASTER_ROADMAP.md)
+preserves earlier workstreams, IDs and decisions. [Discrepancies](DOC_DISCREPANCIES.md),
+[Coach requests](coach-inbox.md) and [October acceptance evidence](architecture/audits/PIPELINE_READINESS_2026-10-04.md)
+remain research inputs. Keep task status in the established continuity records.

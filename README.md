@@ -5,10 +5,10 @@ evaluate opportunities with **Offer Analyzer**, and track offers and outcomes.
 Melody Dashora owns product intent, driver rules and field experience; the
 [partnership agreement](AI_PARTNERSHIP_AGREEMENT.md) records the working principles.
 
-Updated October 4, 2026. This README describes the reviewed source. Check the
-[readiness map](docs/architecture/audits/PIPELINE_READINESS_2026-10-04.md) for actual
-verification and remaining live acceptance work. A source change, a passing
-fixture and a deployed release are separate facts.
+Start with the [release plan and definition of ready](docs/MASTER_ROADMAP.md)
+for the next driver checks and the [documentation review](docs/plans/document-review.csv)
+for the status of each guide. The [documentation index](docs/README.md) connects
+each product area to its source.
 
 ## Start here
 
@@ -20,14 +20,16 @@ fixture and a deployed release are separate facts.
 | Offer Analyzer behavior and remaining work | [Current contract](docs/architecture/OFFER_ANALYZER.md), [roadmap](docs/architecture/OFFER_ANALYZER_ROADMAP.md). |
 | Repeatable local/CI checks | [tests/README.md](tests/README.md), `npm run verify`. |
 | Database ownership, schema and bootstrap | [Database guide](server/db/README.md), [migrations](migrations/README.md), [environment contract](docs/architecture/DATABASE_ENVIRONMENTS.md). |
-| Review evidence and acceptance gaps | [Current readiness map](docs/architecture/audits/PIPELINE_READINESS_2026-10-04.md). |
+| Review evidence and acceptance gaps | [October acceptance evidence](docs/architecture/audits/PIPELINE_READINESS_2026-10-04.md). |
 
 ## Product paths
 
-- **MAIN:** fresh GPS evidence → saved snapshot → complete Briefing → explicit
-  Strategy admission → Strategist → VenuePlanner → verified Places/Routes → saved
-  rankings. Restoring saved context and preparing a new run have different
-  lifecycle rules. See the [ordered trace](docs/architecture/ai-pipeline.md).
+- **MAIN** saves a fresh session GPS observation and prepares all seven Briefing
+  sections. With verified saved setup, Strategy starts once for the newly ready
+  source. The Strategist and VenuePlanner use that run to produce advice and
+  rankings with verified places and routes. Movement, reload and Coach location
+  updates leave completed work alone. See the [driver session rules](docs/architecture/DRIVER_SESSION_RULES.md)
+  and [ordered trace](docs/architecture/ai-pipeline.md).
 - **Offer Analyzer:** browser or configured phone capture → input normalization →
   extraction and owner rules → Phase 1 decision/speech → eligible Phase 2
   enrichment/history. Current Phase 2 runs in process after the response; a spoken
