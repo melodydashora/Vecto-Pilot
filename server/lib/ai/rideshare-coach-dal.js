@@ -2,6 +2,7 @@
 // AI Coach Data Access Layer - Full Schema Read/Write Access
 import { db } from '../../db/drizzle.js';
 import { getBriefingReadiness } from '../briefing/briefing-readiness.js';
+import { readCoachEventFollowup } from './coach-event-followup.js';
 import { contextTimestamp, describeStrategyStatus, getCoachContextProgress, strategyContextState } from './coach-context-progress.js';
 import {
   snapshots,
@@ -30,6 +31,7 @@ import {
   coach_offer_decisions, // 2026-05-05: Driver-decision intel logged from Coach chat
   coach_memos           // 2026-05-12: Coach → Claude Code memo queue, DB-backed for Cloud Run survivability
 } from '../../../shared/schema.js';
+import { formatCoordinate, normalizeCoordinates } from '../../../shared/coordinates.js';
 import { eq, desc, and, or, sql, isNull, gte, inArray, asc, lte, ilike } from 'drizzle-orm';
 import crypto from 'crypto';
 // Path: from server/lib/ai/ → ../events/ resolves to server/lib/events/
@@ -921,6 +923,7 @@ export class RideshareCoachDAL {
 
       const context = {
         snapshot,
+        eventUpdates: await readCoachEventFollowup(sourceSnapshot, briefing, authenticatedUserId, coachSnapshot),
         ...(coachSnapshot && { sourceSnapshot, savedContextSource }),
         strategy,
         briefing,
@@ -1116,7 +1119,8 @@ export class RideshareCoachDAL {
     if (snapshot) {
       prompt += `\n\n=== CURRENT LOCATION & TIME CONTEXT ===`;
       prompt += `\n📍 Location: ${snapshot.location_display || `${snapshot.city}, ${snapshot.state}`}`;
-      prompt += `\n   Coordinates: ${parseFloat(snapshot.lat).toFixed(6)},${parseFloat(snapshot.lng).toFixed(6)}`;
+      const coords = normalizeCoordinates(snapshot.lat, snapshot.lng);
+      if (coords) prompt += `\n   Coordinates: ${formatCoordinate(coords.lat)},${formatCoordinate(coords.lng)}`;
       prompt += `\n🕐 Time: ${snapshot.day_of_week}, ${dayPartLabel(snapshot.day_part) || snapshot.day_part}`;
       if (snapshot.hour != null) prompt += ` (${snapshot.hour}:00)`;
       if (snapshot.is_weekend) prompt += ` [WEEKEND]`;

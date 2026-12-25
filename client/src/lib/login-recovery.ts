@@ -9,6 +9,8 @@ export interface LoginAttempt {
   oauthState?: string;
 }
 
+export const LOGIN_REQUEST_TIMEOUT_MS = 30000;
+
 const key = (id: string) => `${STORAGE_KEYS.LOGIN_RECOVERY_PREFIX}${id}`;
 const cancelKey = (id: string) => `${STORAGE_KEYS.LOGIN_CANCEL_PREFIX}${id}`;
 const randomHex = (bytes: number) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)),
@@ -89,7 +91,7 @@ export function clearLoginSessionOwner(token: string | null) {
 
 export async function postLoginRequest(url: string, body: object): Promise<{ response: Response; data: Record<string, unknown> }> {
   const abort = new AbortController();
-  const timeout = window.setTimeout(() => abort.abort(), 30000);
+  const timeout = window.setTimeout(() => abort.abort(), LOGIN_REQUEST_TIMEOUT_MS);
   try {
     const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body), signal: abort.signal });

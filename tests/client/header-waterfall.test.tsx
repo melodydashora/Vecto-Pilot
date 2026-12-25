@@ -57,6 +57,6 @@ test('one explicit header refresh restores first, then collects context and admi
     expect(started).toHaveBeenCalledTimes(1);
     expect((started.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ runId: 'new-run', snapshotId: 'new-copy', sourceSnapshotId: saved.currentSnapshot.snapshot_id });
     expect(jest.mocked(fetch).mock.calls.filter(([url]) => url === API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(1);
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Refreshing Strategy' }));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Location refreshed' }));
   } finally { window.removeEventListener('vecto-strategy-started', started); client.clear(); }
 });

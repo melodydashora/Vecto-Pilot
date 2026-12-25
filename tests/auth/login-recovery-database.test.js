@@ -84,6 +84,26 @@ test('unknown recovery and cancellation before arrival cannot manufacture a logi
   expect((await pg.query('SELECT session_id FROM users')).rows[0].session_id).toBeNull();
 });
 
+test('recovery can end a missing request without admitting its late arrival', async () => {
+  expect((await recoverLoginAttempt(db, proof)).status).toBe(202);
+  expect((await recoverLoginAttempt(db, proof, { endIfMissing: true })).status).toBe(410);
+  const late = await beginLoginAttempt(db, proof, 'password');
+  expect(late.claimed).toBe(false);
+  expect(late.attempt.status).toBe('cancelled');
+  await expect(complete(late.attempt)).rejects.toMatchObject({ code: 'login_attempt_ended' });
+  expect((await pg.query('SELECT session_id FROM users')).rows[0].session_id).toBeNull();
+});
+
+test('ending only missing requests preserves processing and completed sign-ins', async () => {
+  const { attempt } = await beginLoginAttempt(db, proof, 'google');
+  expect((await recoverLoginAttempt(db, proof, { endIfMissing: true })).status).toBe(202);
+  const original = await complete(attempt);
+  const recovered = await recoverLoginAttempt(db, proof, { endIfMissing: true });
+  expect(recovered.status).toBe(200);
+  expect(recovered.body).toMatchObject(original);
+  expect((await pg.query('SELECT session_id FROM users')).rows[0].session_id).toBe(original.sessionId);
+});
+
 test('expired processing receipt refuses late finalization and becomes terminal', async () => {
   const { attempt } = await beginLoginAttempt(db, proof, 'password');
   await pg.exec("UPDATE auth_login_attempts SET expires_at=now()-interval '1 second'");

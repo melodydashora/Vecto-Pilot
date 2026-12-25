@@ -70,6 +70,25 @@ capture delay. The browser flow in Part 1 separately requires GPS. Both text and
 enter Phase 1 and can continue to Phase 2; “vision” does not mean “Phase 2 only.”
 Do not skip judgment rules merely to shorten a text ACCEPT path.
 
+### CarPlay and overlapping requests
+
+- Use **Take Screenshot** output directly. Avoid fetching recent photos. For the fastest
+  deterministic checks, send **Extract Text from Image** as `text` with the same phone
+  screenshot as `image`. Set `source` to `siri_vision`.
+- If both screens arrive from **one capture**, send two multipart files named `image`
+  or two base64 strings in the JSON `image` array. Stay within 5 MiB combined.
+  The server selects one portrait phone frame paired with one landscape frame at
+  least 1.3 times as wide as tall, in either order. Ambiguous pairs are skipped.
+  Unpaired OCR is discarded for two-image requests. The server cannot recover a
+  phone screen when Shortcuts supplies only CarPlay.
+- Before speaking, stop if `speak` is false, another capture has started, or three
+  seconds have passed since capture. Use a local run identifier to compare the
+  current capture with the latest run. The hook cannot cancel queued iOS actions.
+  Speak `voice` once. Both rates are already included for readable verdicts.
+- For a manual result, inspect `reason_kind`. `service_unknown` means the selected
+  services could not be matched to a readable product. `phase1_timeout` identifies
+  a deadline miss and includes `timeout_stage`. Keep the token and raw images private.
+
 ## Part 4 · Verify before relying on a phone setup
 
 Check real current offer cards while stopped: pickup versus trip legs, rate denominator,

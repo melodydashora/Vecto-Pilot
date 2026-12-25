@@ -786,7 +786,7 @@ router.post('/login', async (req, res) => {
       action: 'LOGIN_FAIL_INTERNAL',
       location: 'auth.js:login',
     }, 'Login failed', err);
-    res.status(500).json({ error: 'LOGIN_FAILED', message: err.message });
+    res.status(500).json({ error: 'LOGIN_FAILED', message: 'Sign-in is temporarily unavailable. Please try again.' });
   } finally {
     try { await failLoginAttempt(db, recoveryAttempt); }
     catch { matrixLog.warn({ category: 'AUTH', action: 'LOGIN_ATTEMPT_STATUS_FAIL', location: 'auth.js:login' }, 'Sign-in attempt status could not be recorded'); }
@@ -802,7 +802,7 @@ for (const [path, action] of [['/login/recovery', recoverLoginAttempt], ['/login
       return res.status(400).json({ error: 'invalid_recovery_proof', message: 'A valid sign-in recovery proof is required.' });
     }
     try {
-      const result = await action(db, req.body.recoveryProof);
+      const result = await action(db, req.body.recoveryProof, { endIfMissing: req.body.endIfMissing === true });
       return res.status(result.status).json(result.body);
     } catch {
       return res.status(503).json({ error: 'login_recovery_unavailable', message: 'Could not check this sign-in. Try again when your connection is ready.' });
@@ -1680,8 +1680,8 @@ router.post('/google/exchange', async (req, res) => {
         // phone and session cannot survive adoption by the verified owner;
         // the owner can set a password through the email reset flow.
         // Match password/reset lock order, then serialize with profile saves.
-        // Recheck the adoption decision after waiting: a concurrent Google login
-        // may already own this account and its session must not be revoked again.
+        // Recheck adoption after waiting. A concurrent Google login may already
+        // have linked the account, so only normal session rotation remains.
         const [currentCredentials] = await tx.select().from(auth_credentials)
           .where(eq(auth_credentials.user_id, activeProfile.user_id)).for('update').limit(1);
         await tx.select().from(users).where(eq(users.user_id, activeProfile.user_id)).for('update').limit(1);
@@ -1711,8 +1711,8 @@ router.post('/google/exchange', async (req, res) => {
         }
         passwordRevoked = currentVerdict.revokePassword;
       }
-      // Account/link writes and admission commit together. Refused replacement
-      // also rolls back a verified existing account's Google link.
+      // Account linking and session rotation commit together, including for
+      // older clients whose targeted replacement can still fail.
       const created = await createDriverSession(tx, activeProfile.user_id, newSessionId, { replaceSessionId });
       const token = await generateAuthToken(activeProfile.user_id, activeProfile.email, newSessionId, created.sessionStartedAt);
       await completeLoginAttempt(tx, recoveryAttempt, { userId: activeProfile.user_id, sessionId: newSessionId,

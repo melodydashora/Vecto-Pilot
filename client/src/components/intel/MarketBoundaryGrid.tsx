@@ -183,14 +183,14 @@ export function MarketBoundaryGrid({
   // No data state
   if (!marketCities.length && !isLoading) {
     return (
-      <Card className="shadow-lg border-slate-200">
+      <Card className="bg-white text-slate-900 shadow-lg border-slate-200">
         <CardHeader className="bg-gradient-to-r from-slate-50 to-gray-50 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Map className="w-5 h-5 text-slate-600" />
             <CardTitle className="text-lg">Market Zones</CardTitle>
           </div>
         </CardHeader>
-        <CardContent className="p-6 text-center text-gray-500">
+        <CardContent className="p-6 text-center text-slate-600">
           <MapPin className="w-12 h-12 mx-auto mb-3 text-gray-300" />
           <p>No market zone data available for your location.</p>
           <p className="text-sm mt-1">Market structure data is being collected.</p>
@@ -200,7 +200,7 @@ export function MarketBoundaryGrid({
   }
 
   return (
-    <Card className="shadow-lg border-slate-200 overflow-hidden">
+    <Card className="bg-white text-slate-900 shadow-lg border-slate-200 overflow-hidden">
       <CardHeader
         className="bg-gradient-to-r from-slate-50 to-gray-50 border-b border-slate-100 cursor-pointer"
         onClick={() => setExpanded(!expanded)}
@@ -210,7 +210,7 @@ export function MarketBoundaryGrid({
             <Map className="w-5 h-5 text-slate-600" />
             <div>
               <CardTitle className="text-lg">Market Zones</CardTitle>
-              <span className="text-xs text-gray-500 font-normal">
+              <span className="text-xs text-slate-600 font-normal">
                 {marketAnchor || currentCity} Metro • {marketStats?.total_cities || '?'} Cities
               </span>
             </div>
@@ -276,7 +276,7 @@ export function MarketBoundaryGrid({
                 title={`Rural: ${zonePercentages.Rural}%`}
               />
             </div>
-            <div className="flex justify-between mt-2 text-xs text-gray-500">
+            <div className="flex justify-between mt-2 text-xs text-slate-600">
               <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 Core ({marketStats?.core_count || 0})
@@ -403,13 +403,13 @@ export function MarketBoundaryGrid({
                           );
                         })}
                         {cities.length > 10 && (
-                          <Badge variant="outline" className="text-xs bg-white/50 text-gray-500">
+                          <Badge variant="outline" className="text-xs bg-white/50 text-slate-600">
                             +{cities.length - 10} more
                           </Badge>
                         )}
                       </div>
                     ) : (
-                      <p className="text-xs text-gray-400 italic">No cities in this zone</p>
+                      <p className="text-xs text-slate-600 italic">No cities in this zone</p>
                     )}
                   </div>
                 );
@@ -425,7 +425,7 @@ export function MarketBoundaryGrid({
                 <span className="font-semibold text-sm text-gray-700">Deadhead Risk Matrix</span>
               </div>
               <div className="grid grid-cols-4 gap-1 text-xs">
-                <div className="font-medium text-gray-500">From / To</div>
+                <div className="font-medium text-slate-600">From / To</div>
                 <div className="font-medium text-center text-emerald-600">Core</div>
                 <div className="font-medium text-center text-amber-600">Satellite</div>
                 <div className="font-medium text-center text-red-600">Rural</div>
@@ -449,7 +449,7 @@ export function MarketBoundaryGrid({
           </div>
 
           {/* Footer */}
-          <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-gray-400 text-center">
+          <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-slate-600 text-center">
             🗺️ Market zones based on {marketAnchor || currentCity} metro area structure
           </div>
         </CardContent>

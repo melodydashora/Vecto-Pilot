@@ -1,4 +1,4 @@
-import { pgTable, uuid, timestamp, jsonb, text, integer, boolean, doublePrecision, varchar, serial, numeric, check, index, uniqueIndex, unique } from "drizzle-orm/pg-core";
+import { pgTable, primaryKey, uuid, timestamp, jsonb, text, integer, boolean, doublePrecision, varchar, serial, numeric, check, index, uniqueIndex, unique } from "drizzle-orm/pg-core";
 import { sql, relations } from "drizzle-orm";
 
 // Users table: one row per driver, carrying the CURRENT session pointer.
@@ -15,7 +15,7 @@ import { sql, relations } from "drizzle-orm";
 //   - Rows are NEVER deleted — driver_profiles, auth_credentials, offer_rulesets, offer_outcomes,
 //     coach_conversations and news_deactivations FK here with ON DELETE RESTRICT
 //   - Sliding window: last_active_at updates on every request
-//   - One live session per user; another login is refused and same-attempt recovery preserves it
+//   - A fresh authenticated login replaces the current session. Recovery preserves its original clocks.
 //
 // NO LOCATION DATA - all location goes to snapshots table
 export const users = pgTable("users", {
@@ -165,6 +165,20 @@ export const briefings = pgTable("briefings", {
   created_at: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const briefing_event_followups = pgTable("briefing_event_followups", {
+  snapshot_id: uuid("snapshot_id").notNull().references(() => briefings.snapshot_id, { onDelete: "cascade" }),
+  generation_token: uuid("generation_token").notNull(),
+  state: text("state").notNull().default("queued"),
+  attempt: integer("attempt").notNull().default(0),
+  available_at: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  result: jsonb("result"),
+}, table => [
+  primaryKey({ columns: [table.snapshot_id, table.generation_token] }),
+  check("briefing_event_followups_state_check", sql`${table.state} in ('queued','running','retry','complete','failed','superseded')`),
+  index("briefing_event_followups_due").on(table.available_at).where(sql`${table.state} in ('queued','running','retry')`),
+]);
 
 export const rankings = pgTable("rankings", {
   ranking_id: uuid("ranking_id").primaryKey(),
@@ -399,6 +413,22 @@ export const triad_jobs = pgTable("triad_jobs", {
 
 // Durable intent and immutable settings receipt. A run is admitted BEFORE fresh
 // location collection; binding its one snapshot does not create another intent.
+// Sandbox billing references the permanent driver profile, independently of session rotation.
+export const billing_customers = pgTable('billing_customers', {
+  id: uuid('id').primaryKey().references(() => driver_profiles.id, { onDelete: 'cascade' }),
+  customer_id: text('customer_id').notNull().unique(),
+});
+export const billing_subscriptions = pgTable('billing_subscriptions', {
+  subscription_id: text('subscription_id').primaryKey(),
+  customer_id: text('customer_id').notNull().references(() => billing_customers.customer_id, { onDelete: 'cascade' }),
+  price_id: text('price_id').notNull(),
+  active: boolean('active').notNull(),
+}, table => [index('billing_subscriptions_customer_idx').on(table.customer_id)]);
+export const billing_webhook_receipts = pgTable('billing_webhook_receipts', {
+  event_id: text('event_id').primaryKey(),
+  received_at: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const main_run_admissions = pgTable('main_run_admissions', {
   run_id: uuid('run_id').primaryKey().defaultRandom(),
   user_id: uuid('user_id').notNull().references(() => users.user_id, { onDelete: 'restrict' }),

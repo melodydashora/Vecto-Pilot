@@ -1,7 +1,7 @@
 import React from 'react';
 import '@testing-library/jest-dom/jest-globals';
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { render, screen, within, cleanup } from '@testing-library/react';
+import { render, screen, within, cleanup, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const map = jest.fn((_props: any) => null);
@@ -33,7 +33,9 @@ const block = (name: string, latitude: number, extra: object = {}) => ({
   ...extra,
 });
 const blocks = [
-  block('Venue with a confirmed event', 33.15, { hasEvent: true, eventBadge: 'Live Music' }),
+  block('Venue with a confirmed event', 33.15, {
+    hasEvent: true, eventBadge: 'Live Music', stagingArea: { lat: 0, lng: -96.123456789 },
+  }),
   block('Venue without an event', 33.18, { hasEvent: false }),
   block('Venue with no event label', 33.21, { hasEvent: true, eventBadge: null }),
 ];
@@ -83,6 +85,17 @@ afterEach(() => {
 });
 
 describe('Strategy venue event badges', () => {
+  it('preserves precise staging coordinates and pads short venue coordinates in both maps apps', () => {
+    const opened = jest.spyOn(window, 'open').mockReturnValue(null);
+    render(<QueryClientProvider client={client}><StrategyPage /></QueryClientProvider>);
+    fireEvent.click(screen.getByTestId('button-navigate-staging'));
+    expect(opened).toHaveBeenCalledWith(expect.stringContaining('destination=0.000000,-96.123456789'), '_blank');
+    fireEvent.click(screen.getByTestId('button-navigate-maps-0'));
+    expect(opened).toHaveBeenCalledWith(expect.stringContaining('destination=33.150000,-96.820000'), '_blank');
+    fireEvent.click(screen.getByTestId('button-navigate-apple-0'));
+    expect(opened).toHaveBeenCalledWith(expect.stringContaining('daddr=33.150000,-96.820000'), '_blank');
+  });
+
   it('preserves absolute event times, venue timezone and conflicting source reports through the actual page', () => {
     const variants = [{ title: 'Late show', end_time_iso: '2026-09-30T05:30:00Z' },
       { title: 'Late show', end_time_iso: '2026-09-30T06:30:00Z' }];

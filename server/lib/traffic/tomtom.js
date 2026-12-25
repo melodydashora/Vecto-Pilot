@@ -324,7 +324,7 @@ export async function getTomTomTraffic({ lat, lon, radiusMiles = 10, maxDistance
 
       // Calculate distance from driver
       let distanceFromDriver = null;
-      if (incidentLat !== null && incidentLon !== null && lat && lon) {
+      if ([incidentLat, incidentLon, lat, lon].every(Number.isFinite)) {
         distanceFromDriver = parseFloat(calculateDistanceMiles(lat, lon, incidentLat, incidentLon).toFixed(1));
       }
 

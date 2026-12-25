@@ -6,6 +6,7 @@ import { getTableConfig } from 'drizzle-orm/pg-core';
 import express from 'express';
 import request from 'supertest';
 import * as schema from '../../shared/schema.js';
+import { VENUE_FAILURE_MESSAGE } from '../../server/lib/strategy/status-constants.js';
 import { completeSnapshot } from '../fixtures/complete-snapshot.js';
 import { completeBriefing } from '../fixtures/complete-briefing.js';
 
@@ -66,6 +67,28 @@ beforeEach(async () => {
   })));
 });
 afterAll(async () => { await pg?.close(); });
+
+test('venue failure preserves only dated, independently verified text and never resumes ranking', async () => {
+  await pg.query("UPDATE strategies SET status = 'failed', phase = 'venues', error_message = $1", [VENUE_FAILURE_MESSAGE]);
+  const { body } = await read().expect(200);
+  expect(body).toMatchObject({ snapshotId, status: 'error', error: 'strategy_failed', failedStep: 'venues', briefingStatus: 'complete',
+    strategyFresh: false, savedStrategyForNow: 'Saved verified guidance', generatedAt: '2026-09-29T18:01:00.000Z' });
+  expect(body.strategy).toBeUndefined();
+  expect(body.blocks).toBeUndefined();
+  expect(body.rankingId).toBeUndefined();
+  await pg.query("UPDATE briefings SET generation_token = $1", [randomUUID()]);
+  const changed = (await read().expect(200)).body;
+  expect(changed.status).toBe('error');
+  expect(changed.savedStrategyForNow).toBeUndefined();
+  expect(changed.strategy).toBeUndefined();
+});
+
+test('other terminal failures do not release historical advice even with phase venues', async () => {
+  await pg.query("UPDATE strategies SET status = 'failed', phase = 'venues', error_message = 'other failure'");
+  const { body } = await read().expect(200);
+  expect(body.error).toBe('strategy_failed');
+  expect(body.savedStrategyForNow).toBeUndefined();
+});
 
 test('canonical polling preserves a confirmed dismissal and chosen slots across repeated reads', async () => {
   const dismissal = { place_id: 'A', action_id: randomUUID(), venue_name: 'Synthetic A' };

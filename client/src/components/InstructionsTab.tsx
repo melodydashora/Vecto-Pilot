@@ -114,7 +114,7 @@ const BOTTOM_TABS: GuideItem[] = [
     classes: {
       inactive: 'border-green-100 hover:border-green-300',
       active: 'border-green-400 bg-green-50',
-      dot: 'text-green-600',
+      dot: 'text-green-700',
       iconBg: 'bg-green-100',
       icon: 'text-green-600',
       nav: 'border-green-200 hover:bg-green-50',
@@ -135,7 +135,7 @@ const BOTTOM_TABS: GuideItem[] = [
     classes: {
       inactive: 'border-amber-100 hover:border-amber-300',
       active: 'border-amber-400 bg-amber-50',
-      dot: 'text-amber-600',
+      dot: 'text-amber-700',
       iconBg: 'bg-amber-100',
       icon: 'text-amber-600',
       nav: 'border-amber-200 hover:bg-amber-50',
@@ -155,7 +155,7 @@ const BOTTOM_TABS: GuideItem[] = [
     classes: {
       inactive: 'border-teal-100 hover:border-teal-300',
       active: 'border-teal-400 bg-teal-50',
-      dot: 'text-teal-600',
+      dot: 'text-teal-700',
       iconBg: 'bg-teal-100',
       icon: 'text-teal-600',
       nav: 'border-teal-200 hover:bg-teal-50',
@@ -179,9 +179,9 @@ const MENU_GUIDES: GuideItem[] = [
     classes: {
       inactive: 'border-gray-100 hover:border-gray-300',
       active: 'border-gray-400 bg-gray-50',
-      dot: 'text-gray-600',
+      dot: 'text-slate-600',
       iconBg: 'bg-gray-100',
-      icon: 'text-gray-600',
+      icon: 'text-slate-600',
       nav: 'border-gray-200 hover:bg-gray-50',
     },
     items: [
@@ -239,7 +239,7 @@ const MENU_GUIDES: GuideItem[] = [
     classes: {
       inactive: 'border-cyan-100 hover:border-cyan-300',
       active: 'border-cyan-400 bg-cyan-50',
-      dot: 'text-cyan-600',
+      dot: 'text-cyan-700',
       iconBg: 'bg-cyan-100',
       icon: 'text-cyan-600',
       nav: 'border-cyan-200 hover:bg-cyan-50',
@@ -268,7 +268,7 @@ export const InstructionsTab: React.FC = () => {
     return (
       <Card
         key={tab.id}
-        className={`cursor-pointer transition border-2 ${isExpanded ? tab.classes.active : tab.classes.inactive}`}
+        className={`cursor-pointer transition border-2 dark:bg-slate-900 ${isExpanded ? tab.classes.active : tab.classes.inactive}`}
         onClick={() => toggleTab(tab.id)}
       >
         <CardHeader className="pb-3">
@@ -279,26 +279,26 @@ export const InstructionsTab: React.FC = () => {
               </div>
               <div>
                 <CardTitle className="text-base">{tab.title}</CardTitle>
-                <CardDescription>{tab.subtitle}</CardDescription>
+                <CardDescription className="text-slate-600 dark:text-slate-300">{tab.subtitle}</CardDescription>
               </div>
             </div>
             <ChevronDown
-              className={`w-5 h-5 text-gray-600 transition-transform shrink-0 ${isExpanded ? 'rotate-180' : ''}`}
+              className={`w-5 h-5 text-slate-600 dark:text-slate-300 transition-transform shrink-0 ${isExpanded ? 'rotate-180' : ''}`}
             />
           </div>
         </CardHeader>
         {isExpanded && (
           <CardContent className="space-y-4 pt-0">
-            <div className="bg-white rounded-lg p-4 space-y-3">
-              <ul className="space-y-2 text-sm text-gray-700">
+            <div className="bg-card rounded-lg p-4 space-y-3">
+              <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-200">
                 {tab.items.map((item, i) => (
                   <li key={i} className="flex items-start gap-2">
-                    <span className={`${tab.classes.dot} font-bold shrink-0`}>{'\u2022'}</span>
+                    <span className={`${tab.classes.dot} dark:text-blue-300 font-bold shrink-0`}>{'\u2022'}</span>
                     <span><strong>{item.label}</strong> — {item.desc}</span>
                   </li>
                 ))}
               </ul>
-              <p className="text-xs text-gray-600 italic pt-2">
+              <p className="text-xs text-slate-600 dark:text-slate-300 italic pt-2">
                 Tip: {tab.tip}
               </p>
             </div>
@@ -311,16 +311,16 @@ export const InstructionsTab: React.FC = () => {
   return (
     <div className="space-y-6 pb-8">
       {/* Hero Section */}
-      <Card className="border-0 bg-gradient-to-r from-blue-50 to-indigo-50 shadow-sm">
+      <Card className="border-0 bg-gradient-to-r from-blue-50 to-violet-50 dark:from-blue-950 dark:to-violet-950 shadow-sm">
         <CardContent className="p-6">
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">How to Use Vecto Pilot</h1>
-          <p className="text-gray-700 mb-4">
+          <h1 className="text-2xl font-bold text-foreground mb-2">How to Use Vecto Pilot</h1>
+          <p className="text-slate-700 dark:text-slate-200 mb-4">
             Vecto Pilot helps you make smarter rideshare decisions in real time. Start by enabling
             location, then explore AI-powered recommendations across 7 tabs — plus scheduling,
             preferences, and more in the menu.
           </p>
-          <div className="bg-white rounded-lg p-4 border border-blue-100">
-            <p className="text-sm text-gray-600">
+          <div className="bg-card rounded-lg p-4 border border-blue-100">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               <strong>Quick Start:</strong> Allow location access &rarr; Get a strategy
               recommendation &rarr; Explore venues, briefings, and the interactive map
             </p>
@@ -330,7 +330,7 @@ export const InstructionsTab: React.FC = () => {
 
       {/* Quick Navigation — Bottom Tabs */}
       <div>
-        <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2 px-1">
+        <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-2 px-1">
           Bottom Tabs
         </h2>
         <div className="grid grid-cols-4 md:grid-cols-7 gap-2">
@@ -340,10 +340,10 @@ export const InstructionsTab: React.FC = () => {
               <button
                 key={tab.id}
                 onClick={() => toggleTab(tab.id)}
-                className={`p-3 rounded-lg border ${tab.classes.nav} transition text-center`}
+                className={`p-3 rounded-lg border ${tab.classes.nav} dark:hover:bg-slate-800 transition text-center`}
               >
-                <Icon className={`w-5 h-5 ${tab.classes.icon} mx-auto mb-1`} />
-                <p className="text-[11px] font-semibold text-gray-800 leading-tight">{tab.title}</p>
+                <Icon className={`w-5 h-5 ${tab.classes.icon} dark:text-blue-300 mx-auto mb-1`} />
+                <p className="text-[11px] font-semibold text-foreground leading-tight">{tab.title}</p>
               </button>
             );
           })}
@@ -357,7 +357,7 @@ export const InstructionsTab: React.FC = () => {
 
       {/* Menu Items Section */}
       <div>
-        <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3 px-1 flex items-center gap-2">
+        <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-3 px-1 flex items-center gap-2">
           <Settings className="w-4 h-4" />
           Menu (top-right corner)
         </h2>
@@ -367,7 +367,7 @@ export const InstructionsTab: React.FC = () => {
       </div>
 
       {/* Getting Started Steps */}
-      <Card className="border-amber-200 bg-amber-50">
+      <Card className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Zap className="w-5 h-5 text-amber-600" />
@@ -383,12 +383,12 @@ export const InstructionsTab: React.FC = () => {
             { step: 5, title: 'Set Up Your Schedule', desc: 'Open the menu and tap Schedule to plan your weekly driving shifts and get AI-optimised time recommendations.' },
           ].map(item => (
             <div key={item.step} className="flex gap-4">
-              <div className="flex-shrink-0 w-8 h-8 rounded-full bg-amber-600 text-white flex items-center justify-center font-bold text-sm">
+              <div className="flex-shrink-0 w-8 h-8 rounded-full bg-yellow-400 text-slate-900 flex items-center justify-center font-bold text-sm">
                 {item.step}
               </div>
               <div className="flex-1">
-                <p className="font-semibold text-gray-900">{item.title}</p>
-                <p className="text-sm text-gray-600 mt-1">{item.desc}</p>
+                <p className="font-semibold text-foreground">{item.title}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">{item.desc}</p>
               </div>
             </div>
           ))}
@@ -396,7 +396,7 @@ export const InstructionsTab: React.FC = () => {
       </Card>
 
       {/* Footer */}
-      <div className="text-center text-xs text-gray-500">
+      <div className="text-center text-xs text-slate-600 dark:text-slate-300">
         <p>Vecto Pilot — built for rideshare drivers worldwide.</p>
       </div>
     </div>

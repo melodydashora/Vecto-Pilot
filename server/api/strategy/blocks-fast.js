@@ -42,6 +42,7 @@ import { isStrategyReady, ensureStrategyRow, updatePhase } from '../../lib/strat
 // 2026-01-10: S-004 FIX - Use canonical status constants instead of hardcoded strings
 import {
   STRATEGY_STATUS,
+  VENUE_FAILURE_MESSAGE,
   STRATEGY_IN_PROGRESS_STATUSES,
   isStrategyComplete
 } from '../../lib/strategy/status-constants.js';
@@ -65,7 +66,6 @@ import { toApiBlock } from '../../validation/transformers.js';
 import { applyVenueFeedbackExclusions, readSavedVenueFeedback, VenueFeedbackError } from '../../lib/venue/venue-feedback.js';
 
 const router = Router();
-const VENUE_FAILURE_MESSAGE = 'Venue generation failed. Review your saved setup and Continue to try again.';
 
 // PostgreSQL Advisory Lock helpers for cross-server coordination
 // 2026-01-10: S-002 FIX - Now uses TRANSACTION-SCOPED locks (pg_try_advisory_xact_lock)

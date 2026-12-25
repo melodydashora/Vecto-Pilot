@@ -188,7 +188,7 @@ export function AirportCard({ airportData, isAirportLoading }: AirportCardProps)
   };
 
   return (
-    <Card className="bg-gradient-to-r from-sky-50 to-cyan-50 border-sky-200">
+    <Card className="bg-gradient-to-r text-slate-900 from-sky-50 to-cyan-50 border-sky-200">
       <CardHeader className="pb-2">
         <CardTitle className="text-base">
           <button
@@ -262,7 +262,7 @@ export function AirportCard({ airportData, isAirportLoading }: AirportCardProps)
                       </div>
                       <div className="min-w-0 break-words">
                         <h4 className="font-semibold text-gray-900">{airport.code}</h4>
-                        <p className="text-xs text-gray-500">{airport.name}</p>
+                        <p className="text-xs text-slate-600">{airport.name}</p>
                       </div>
                     </div>
                     <Badge variant="outline" className={getAirportStatusColor(airportStatus)}>
@@ -301,7 +301,7 @@ export function AirportCard({ airportData, isAirportLoading }: AirportCardProps)
 
                   {airport.delays && !(faaStatus?.disrupted && researchedStatus === 'normal') && (
                     <div className="p-3 bg-white/50 rounded-lg border border-sky-100 mb-3">
-                      <p className="text-xs font-semibold text-gray-500 mb-1">{airport.conditionsSource === 'faa' ? 'FAA conditions' : 'Airport research'}</p>
+                      <p className="text-xs font-semibold text-slate-600 mb-1">{airport.conditionsSource === 'faa' ? 'FAA conditions' : 'Airport research'}</p>
                       <p className="text-sm text-gray-700">{airport.delays}</p>
                     </div>
                   )}
@@ -309,7 +309,7 @@ export function AirportCard({ airportData, isAirportLoading }: AirportCardProps)
                   {airport.busyTimes && airport.busyTimes.length > 0 && (
                     <div className="flex items-center gap-2 flex-wrap mb-3">
                       <Clock className="w-4 h-4 text-sky-500" />
-                      <span className="text-xs text-gray-500">Busy:</span>
+                      <span className="text-xs text-slate-600">Busy:</span>
                       {airport.busyTimes.map((time, tidx) => (
                         <Badge key={tidx} variant="outline" className="bg-sky-50 text-sky-700 border-sky-200 text-xs">
                           {time}
@@ -412,7 +412,7 @@ export function AirportCard({ airportData, isAirportLoading }: AirportCardProps)
                                     if (wait === undefined || wait === null) return null;
                                     const laneLabel = lane === 'preCheck' ? 'Pre✓' : lane === 'clear' ? 'Clear' : 'Gen';
                                     return (
-                                      <span key={lane} className="text-gray-500">
+                                      <span key={lane} className="text-slate-600">
                                         {laneLabel}: {typeof wait === 'number' ? `${wait}m` : '—'}
                                       </span>
                                     );
@@ -435,7 +435,7 @@ export function AirportCard({ airportData, isAirportLoading }: AirportCardProps)
                     <div className="flex items-center gap-2 p-2 bg-green-50 rounded border border-green-100">
                       <PlaneLanding className="w-4 h-4 text-green-600" />
                       <div>
-                        <p className="text-xs text-gray-500">Arrivals</p>
+                        <p className="text-xs text-slate-600">Arrivals</p>
                         <p className="text-sm font-medium text-gray-700">
                           {directionalDelayLabel(airport.arrivalDelays, !!faaStatus?.disrupted)}
                         </p>
@@ -447,7 +447,7 @@ export function AirportCard({ airportData, isAirportLoading }: AirportCardProps)
                     <div className="flex items-center gap-2 p-2 bg-blue-50 rounded border border-blue-100">
                       <PlaneTakeoff className="w-4 h-4 text-blue-600" />
                       <div>
-                        <p className="text-xs text-gray-500">Departures</p>
+                        <p className="text-xs text-slate-600">Departures</p>
                         <p className="text-sm font-medium text-gray-700">
                           {directionalDelayLabel(airport.departureDelays, !!faaStatus?.disrupted)}
                         </p>
@@ -511,9 +511,9 @@ export function AirportCard({ airportData, isAirportLoading }: AirportCardProps)
               )}
             </div>
           ) : airportFailed ? null : !airportConditions ? (
-            <p role="status" className="text-gray-500 text-sm text-center py-4">Waiting for airport information…</p>
+            <p role="status" className="text-slate-600 text-sm text-center py-4">Waiting for airport information…</p>
           ) : airportReason ? (
-            <p className="text-gray-500 text-sm text-center py-4">{airportReason}</p>
+            <p className="text-slate-600 text-sm text-center py-4">{airportReason}</p>
           ) : (
             <p role="alert" className="text-amber-800 text-sm py-4">Airport information is incomplete: no reason was returned for the empty result.</p>
           )}

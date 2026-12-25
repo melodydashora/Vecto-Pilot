@@ -3,6 +3,7 @@ import { requireAuth } from '../../middleware/auth.js';
 import { verifySnapshotOwnership } from '../../middleware/require-snapshot-ownership.js';
 import { voiceTurnsLimiter } from '../../middleware/rate-limit.js';
 import { getRoleConfig } from '../../lib/ai/model-registry.js';
+import { openAIHttpFailure } from '../../lib/ai/adapters/openai-failure.js';
 import { COACH_LIVE_INSTRUCTIONS, DEFAULT_COACH_LIVE_VOICE, isCoachLiveVoice } from '../../../shared/coach-live.js';
 
 export function buildCoachLiveSession({ sdp, voice, history = [] }, model) {
@@ -61,8 +62,11 @@ export function createCoachLiveRouter({
         body: JSON.stringify(request), signal: controller.signal,
       });
       if (!upstream.ok) {
-        console.warn('[COACH LIVE] Session provider rejected request', { status: upstream.status, model: config.model });
-        return res.status(502).json({ ok: false, error: 'Live voice could not connect. Please try again.' });
+        const reason = await openAIHttpFailure(upstream);
+        console.warn('[COACH LIVE] Session provider rejected request', { status: upstream.status, reason });
+        const error = reason === 'rate_limited' ? 'Voice is busy. Try again in a minute.'
+          : 'Voice is temporarily unavailable. Please try again later.';
+        return res.status(502).json({ ok: false, error });
       }
       const data = await upstream.json();
       if (typeof data.session?.id !== 'string' || data.transport?.type !== 'webrtc' || typeof data.transport.sdp !== 'string') {

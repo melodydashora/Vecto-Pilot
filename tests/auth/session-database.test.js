@@ -66,14 +66,20 @@ test.each(['NULL', "'infinity'"])('invalid PostgreSQL timestamp %s rejects witho
   expect(result.next).not.toHaveBeenCalled();
 });
 
-test('admission rejects an existing 59-minute session using actual PostgreSQL timestamps and retains its pointers', async () => {
+test('fresh sign-in replaces a live 59-minute session, resets its clocks and rejects the old token', async () => {
   await pg.query(`UPDATE users SET session_start_at=now()-interval '59 minutes', last_active_at=now()-interval '59 minutes',
     current_snapshot_id=$1,current_main_run_id=$1`, [sessionId]);
-  const before = (await pg.query('SELECT * FROM users')).rows;
-  await expect(orm.transaction(tx => createDriverSession(tx, userId, '00000000-0000-4000-8000-000000000005')))
-    .rejects.toMatchObject({ code: 'session_already_active' });
-  expect((await pg.query('SELECT * FROM users')).rows).toEqual(before);
-  expect((await authenticate()).next).toHaveBeenCalledTimes(1);
+  const nextSession = '00000000-0000-4000-8000-000000000005';
+  const before = Date.now();
+  const { sessionStartedAt } = await orm.transaction(tx => createDriverSession(tx, userId, nextSession));
+  const current = (await pg.query('SELECT * FROM users')).rows[0];
+  expect(current).toMatchObject({ session_id: nextSession, current_snapshot_id: null, current_main_run_id: null,
+    session_start_at: sessionStartedAt, last_active_at: sessionStartedAt });
+  expect(sessionStartedAt.getTime()).toBeGreaterThanOrEqual(before);
+  const stale = await authenticate();
+  expect(stale.res.statusCode).toBe(401);
+  expect(stale.next).not.toHaveBeenCalled();
+  expect((await pg.query('SELECT * FROM users')).rows).toEqual([current]);
 });
 
 test('61-minute inactivity expires within the two-hour hard limit and permits a fresh login', async () => {
@@ -85,14 +91,16 @@ test('61-minute inactivity expires within the two-hour hard limit and permits a 
     .toEqual({ session_id: nextSession, current_snapshot_id: null, current_main_run_id: null });
 });
 
-test('overlapping isolated database admissions yield one winner without replacing its session', async () => {
+test('overlapping ordinary sign-ins leave only the last database write active', async () => {
   await pg.exec('UPDATE users SET session_id=NULL');
   const sessions = ['00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000006'];
-  const outcomes = await Promise.allSettled(sessions.map(id => orm.transaction(tx => createDriverSession(tx, userId, id))));
-  expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1);
-  expect(outcomes.find(result => result.status === 'rejected').reason).toMatchObject({ code: 'session_already_active' });
-  const winner = sessions[outcomes.findIndex(result => result.status === 'fulfilled')];
-  expect((await pg.query('SELECT session_id FROM users')).rows[0].session_id).toBe(winner);
+  const writes = [];
+  await Promise.all(sessions.map(id => orm.transaction(async tx => {
+    await createDriverSession(tx, userId, id);
+    writes.push(id);
+  })));
+  expect(writes).toEqual(expect.arrayContaining(sessions));
+  expect((await pg.query('SELECT session_id FROM users')).rows).toEqual([{ session_id: writes.at(-1) }]);
 });
 
 test('explicit replacement revokes the old bound token and preserves account rows in PostgreSQL', async () => {

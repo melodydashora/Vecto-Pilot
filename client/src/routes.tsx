@@ -1,27 +1,11 @@
 // client/src/routes.tsx
 // React Router configuration for co-pilot pages and authentication
 
+import { lazy, Suspense, type ComponentType } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import CoPilotLayout from '@/layouts/CoPilotLayout';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import StrategyPage from '@/pages/co-pilot/StrategyPage';
-// 2026-04-25 (Phase A, Pass 1): Coach now has its own route.
-import CoachPage from '@/pages/co-pilot/CoachPage';
-// 2026-01-09: Renamed from BarsPage for disambiguation
-import VenueManagerPage from '@/pages/co-pilot/VenueManagerPage';
-import BriefingPage from '@/pages/co-pilot/BriefingPage';
-// 2026-04-26 PHASE B: MapPage removed — the map now lives only inside StrategyPage.
-// /co-pilot/map route deleted; bottom-nav Map tab deleted in BottomTabNavigation.tsx.
-import IntelPage from '@/pages/co-pilot/IntelPage';
-import AboutPage from '@/pages/co-pilot/AboutPage';
-import PolicyPage from '@/pages/co-pilot/PolicyPage';
-import SettingsPage from '@/pages/co-pilot/SettingsPage';
-// 2026-07-03 (todo #10): Offer Analyzer — rules editor + Siri Shortcut setup + offer history
-import OfferAnalyzerPage from '@/pages/co-pilot/OfferAnalyzerPage';
-import QuickAnalyzePage from '@/pages/co-pilot/QuickAnalyzePage';
-// 2026-04-05: Hamburger menu pages
-import SchedulePage from '@/pages/co-pilot/SchedulePage';
-import HelpPage from '@/pages/co-pilot/HelpPage';
 import {
   SignInPage,
   SignUpPage,
@@ -35,13 +19,20 @@ import AuthRedirect from '@/components/auth/AuthRedirect';
 // any route match (e.g. a Google Maps marker constructor inside a StrategyMap
 // effect) fell through to react-router's unbranded default error screen.
 import RouteErrorBoundary from '@/components/RouteErrorBoundary';
-import ConciergePage from '@/pages/co-pilot/ConciergePage';
-import PublicConciergePage from '@/pages/concierge/PublicConciergePage';
-import LandingPage from '@/pages/landing/LandingPage';
-import PortfolioPage from '@/pages/portfolio/PortfolioPage';
-// 2026-05-15: Public iPad kiosk "Welcome to My Car" — passenger-education flow with quiz + QR triptych.
-import WelcomePage from '@/pages/welcome/WelcomePage';
-// 2026-09-11: Donation pages retired; old URLs redirect without a payment link.
+
+// Keep sign-in and Strategy immediately available. A secondary page loads
+// inside the existing layout, so tab changes never remount session providers.
+function onDemand(load: () => Promise<{ default: ComponentType }>) {
+  const Page = lazy(load);
+  return {
+    element: <Suspense fallback={<p role="status" className="p-5 text-center text-sm text-muted-foreground">Loading…</p>}>
+      <Page />
+    </Suspense>,
+    errorElement: <RouteErrorBoundary />,
+  };
+}
+
+const policyPage = onDemand(() => import('@/pages/co-pilot/PolicyPage'));
 
 export const router = createBrowserRouter([
   // ═══════════════════════════════════════════════════════════════════════════
@@ -61,11 +52,11 @@ export const router = createBrowserRouter([
     // /privacy is the canonical privacy-policy URL; /policy retained as an alias so
     // existing in-app links (AboutPage, GoogleCallback) stay valid.
     path: '/privacy',
-    element: <PolicyPage />,
+    ...policyPage,
   },
   {
     path: '/policy',
-    element: <PolicyPage />,
+    ...policyPage,
   },
   
   // 2026-02-13: Google OAuth Callback (PUBLIC - user is NOT authenticated when arriving from Google)
@@ -77,7 +68,7 @@ export const router = createBrowserRouter([
   // 2026-02-13: Public Concierge page (passengers scan driver's QR code)
   {
     path: '/c',
-    element: <PublicConciergePage />,
+    ...onDemand(() => import('@/pages/concierge/PublicConciergePage')),
   },
   {
     path: '/c/welcome',
@@ -85,26 +76,26 @@ export const router = createBrowserRouter([
   },
   {
     path: '/c/:token',
-    element: <PublicConciergePage />,
+    ...onDemand(() => import('@/pages/concierge/PublicConciergePage')),
   },
 
   // 2026-04-02: Public landing/demo page — interactive feature showcase
   {
     path: '/demo',
-    element: <LandingPage />,
+    ...onDemand(() => import('@/pages/landing/LandingPage')),
   },
 
   // 2026-05-26: Public portfolio page — Melody's builder portfolio, resume, and live Vecto demo.
   {
     path: '/portfolio',
-    element: <PortfolioPage />,
+    ...onDemand(() => import('@/pages/portfolio/PortfolioPage')),
   },
 
   // 2026-05-15: Public in-car iPad kiosk experience — passenger education + QR triptych.
   // No auth required: iPad mounted in the car points to /welcome and the rider can interact without signing in.
   {
     path: '/welcome',
-    element: <WelcomePage />,
+    ...onDemand(() => import('@/pages/welcome/WelcomePage')),
   },
 
   // Keep old bookmarks navigable after donation-page retirement.
@@ -165,45 +156,45 @@ export const router = createBrowserRouter([
       },
       {
         path: 'bars',
-        element: <VenueManagerPage />,
+        ...onDemand(() => import('@/pages/co-pilot/VenueManagerPage')),
       },
       {
         path: 'briefing',
-        element: <BriefingPage />,
+        ...onDemand(() => import('@/pages/co-pilot/BriefingPage')),
       },
       {
         path: 'intel',
-        element: <IntelPage />,
+        ...onDemand(() => import('@/pages/co-pilot/IntelPage')),
       },
       {
         path: 'about',
-        element: <AboutPage />,
+        ...onDemand(() => import('@/pages/co-pilot/AboutPage')),
       },
       {
         path: 'policy',
-        element: <PolicyPage />,
+        ...policyPage,
       },
       {
         path: 'concierge',
-        element: <ConciergePage />,
+        ...onDemand(() => import('@/pages/co-pilot/ConciergePage')),
       },
       {
         // 2026-04-25 (Phase A, Pass 1): dedicated Coach surface
         path: 'coach',
-        element: <CoachPage />,
+        ...onDemand(() => import('@/pages/co-pilot/CoachPage')),
       },
       {
         path: 'settings',
-        element: <SettingsPage />,
+        ...onDemand(() => import('@/pages/co-pilot/SettingsPage')),
       },
       {
         // 2026-07-03 (todo #10): per-driver offer rules + shortcut token + offers
         path: 'analyze',
-        element: <QuickAnalyzePage />,
+        ...onDemand(() => import('@/pages/co-pilot/QuickAnalyzePage')),
       },
       {
         path: 'offer-analyzer',
-        element: <OfferAnalyzerPage />,
+        ...onDemand(() => import('@/pages/co-pilot/OfferAnalyzerPage')),
       },
       {
         // Translation requests now go to the existing Coach voice/text surface.
@@ -213,7 +204,7 @@ export const router = createBrowserRouter([
       // 2026-04-05: Hamburger menu pages
       {
         path: 'schedule',
-        element: <SchedulePage />,
+        ...onDemand(() => import('@/pages/co-pilot/SchedulePage')),
       },
       {
         path: 'donate',
@@ -221,7 +212,7 @@ export const router = createBrowserRouter([
       },
       {
         path: 'help',
-        element: <HelpPage />,
+        ...onDemand(() => import('@/pages/co-pilot/HelpPage')),
       },
     ],
   },

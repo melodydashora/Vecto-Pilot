@@ -3,20 +3,14 @@
 
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/auth-context';
-import SessionCheck from './SessionCheck';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
 }
 
 export default function ProtectedRoute({ children }: ProtectedRouteProps) {
-  const { isAuthenticated, isLoading, sessionCheckError, refreshProfile } = useAuth();
+  const { isAuthenticated } = useAuth();
   const location = useLocation();
-
-  // Show loading spinner while checking auth status
-  if (isLoading || (!isAuthenticated && sessionCheckError)) {
-    return <SessionCheck error={isLoading ? null : sessionCheckError} onRetry={refreshProfile} />;
-  }
 
   // Redirect to sign in if not authenticated
   if (!isAuthenticated) {

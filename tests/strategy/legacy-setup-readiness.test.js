@@ -100,22 +100,22 @@ test.each([[], ['unknown'], ['economy', 'economy'], ['luxury_suv'], 'economy'].m
   },
 );
 
-test('legacy null selection cannot bypass genuinely missing saved rules', async () => {
+test('legacy null selection uses canonical profile defaults without writing settings', async () => {
   profile.selected_services = null;
+  profile.pref_shared = false;
   rules = null;
   const result = await request(app).get('/runs/setup').expect(200);
-  expect(result.body.ready).toBe(false);
-  expect(result.body.missingFields).toEqual(expect.arrayContaining(['offerRules', 'profile.selectedServices']));
-  await continueRequest().expect(409);
+  expect(result.body).toMatchObject({ ready: true, missingFields: [], rulesSource: 'profile_defaults',
+    profile: { selectedServices: null }, rules: { share: { auto_reject: true } } });
   expect(insert).not.toHaveBeenCalled();
   expect(update).not.toHaveBeenCalled();
 });
 
-test('genuinely missing saved rules is reported separately from service selection', async () => {
+test('default rules retain the explicit service selection', async () => {
   rules = null;
   const result = await request(app).get('/runs/setup').expect(200);
-  expect(result.body).toMatchObject({ ready: false, missingFields: ['offerRules'], rulesVersion: null,
-    rulesHash: null, profile: { selectedServices: ['economy'] } });
+  expect(result.body).toMatchObject({ ready: true, missingFields: [], rulesVersion: 1,
+    rulesHash: configHash, rulesSource: 'profile_defaults', profile: { selectedServices: ['economy'] } });
   expect(insert).not.toHaveBeenCalled();
   expect(update).not.toHaveBeenCalled();
 });

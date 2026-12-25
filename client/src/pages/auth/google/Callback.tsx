@@ -10,17 +10,17 @@
 // The server sets terms_accepted: false for new Google sign-ups.
 
 import React, { useEffect, useState, useRef } from 'react';
-import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { useSearchParams, useNavigate, Link, Navigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2, AlertCircle, CheckCircle2, FileText } from 'lucide-react';
 import { API_ROUTES } from '@/constants/apiRoutes';
 import { useAuth } from '@/contexts/auth-context';
-import LoginRecovery from '@/components/auth/LoginRecovery';
-import SessionCheck from '@/components/auth/SessionCheck';
+import { LoginRecoveryActions } from '@/components/auth/LoginRecovery';
 import type { AuthApiResponse } from '@/types/auth';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
+import { handleRequestAuthFailure } from '@/lib/session-auth';
 
 type GoogleAuthResponse = AuthApiResponse & { isNewUser?: boolean; passwordRevoked?: boolean };
 
@@ -28,20 +28,20 @@ export const GoogleCallbackPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { completeLogin, loginWithGoogle, googleAuthResult, dismissGoogleAuthResult,
-    pendingLoginCount, hasPendingLogout, loginRecoveryError, token, isLoading: authLoading,
-    isAuthenticated, sessionCheckError, refreshProfile } = useAuth();
+    pendingLoginCount, hasPendingLogout, loginRecoveryBusy, loginRecoveryError, token, isLoading: authLoading,
+    isAuthenticated, sessionCheckError } = useAuth();
   const [status, setStatus] = useState<'processing' | 'terms' | 'success' | 'error'>('processing');
   const [errorMsg, setErrorMsg] = useState<string>('');
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [isRestarting, setIsRestarting] = useState(false);
-  const restarting = useRef(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [pendingAuth, setPendingAuth] = useState<GoogleAuthResponse | null>(null);
   const [passwordRevoked, setPasswordRevoked] = useState(false);
-  // Reuse a one-time exchange during StrictMode replay. Replacement starts fresh OAuth.
+  // Reuse a one-time exchange during StrictMode replay.
   const exchangeRef = useRef<{ key: string; promise: ReturnType<typeof loginWithGoogle> } | null>(null);
   const sawPendingRecovery = useRef(false);
   const [isAccepting, setIsAccepting] = useState(false);
+  // A saved credential at entry belongs to the normal session restore flow.
+  // A callback URL can still contain the code consumed by its original visit.
+  const [restoringSavedSession] = useState(() => !!localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN));
 
   useEffect(() => {
     if (!googleAuthResult) return;
@@ -51,14 +51,13 @@ export const GoogleCallbackPage: React.FC = () => {
   }, [googleAuthResult]);
 
   useEffect(() => {
-    if (googleAuthResult || authLoading || token) return;
+    if (googleAuthResult || authLoading || token || restoringSavedSession || hasPendingLogout) return;
     const code = searchParams.get('code');
     const state = searchParams.get('state');
     const error = searchParams.get('error');
 
     // Google returns error param if user denied consent
     if (error) {
-      setActiveSessionId(null);
       setStatus('error');
       setErrorMsg(
         error === 'access_denied'
@@ -69,7 +68,6 @@ export const GoogleCallbackPage: React.FC = () => {
     }
 
     if (!code || !state) {
-      setActiveSessionId(null);
       setStatus('error');
       setErrorMsg('Missing authorization code or state. Please try again.');
       return;
@@ -78,7 +76,6 @@ export const GoogleCallbackPage: React.FC = () => {
     let active = true;
     const key = JSON.stringify([code, state]);
     if (exchangeRef.current?.key !== key) {
-      setActiveSessionId(null);
       exchangeRef.current = { key, promise: loginWithGoogle(code, state) };
     }
     exchangeRef.current.promise.then(result => {
@@ -86,16 +83,14 @@ export const GoogleCallbackPage: React.FC = () => {
       if (!result.success && !result.recoveryPending) {
         setStatus('error');
         setErrorMsg(result.error || 'Google authentication failed. Please try again.');
-        setActiveSessionId(result.code === 'session_already_active' ? result.activeSessionId ?? null : null);
       }
     }).catch(err => {
       if (!active) return;
-      setActiveSessionId(null);
       setStatus('error');
       setErrorMsg(err instanceof Error ? err.message : 'Failed to complete Google sign-in. Please try again.');
     });
     return () => { active = false; };
-  }, [searchParams, loginWithGoogle, googleAuthResult, authLoading, token]);
+  }, [searchParams, loginWithGoogle, googleAuthResult, authLoading, token, restoringSavedSession, hasPendingLogout]);
 
   useEffect(() => {
     if (!authLoading && isAuthenticated && !googleAuthResult && pendingLoginCount === 0) {
@@ -123,31 +118,43 @@ export const GoogleCallbackPage: React.FC = () => {
   const handleAcceptTerms = async () => {
     if (!termsAccepted || !pendingAuth?.token || isAccepting) return;
     const authToken = pendingAuth.token;
+    const ownsToken = () => localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) === authToken;
+    if (!ownsToken()) return;
+    const abort = new AbortController();
+    const timeout = window.setTimeout(() => abort.abort(), 15000);
+    const readTermsResponse = async (response: Response): Promise<AuthApiResponse | undefined> => {
+      if (!ownsToken()) return;
+      if (handleRequestAuthFailure(response.status, authToken)) {
+        navigate('/auth/sign-in', { replace: true });
+        return;
+      }
+      if (!response.ok) throw new Error('Terms request failed');
+      const data = await response.json();
+      if (!ownsToken()) return;
+      if (!data || typeof data !== 'object') throw new Error('Invalid terms response');
+      return data;
+    };
 
     setIsAccepting(true);
     setErrorMsg('');
     try {
-      const currentResponse = await fetch(API_ROUTES.AUTH.ME, { headers: { Authorization: `Bearer ${authToken}` }, cache: 'no-store' });
-      const current: AuthApiResponse = await currentResponse.json();
-      if (!currentResponse.ok || current.user?.userId !== pendingAuth.user?.userId || !Number.isInteger(current.settingsRevision) ||
-          localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== authToken) throw new Error('Could not confirm the current sign-in.');
-      const response = await fetch(API_ROUTES.AUTH.PROFILE, {
+      const current = await readTermsResponse(await fetch(API_ROUTES.AUTH.ME, {
+        headers: { Authorization: `Bearer ${authToken}` }, cache: 'no-store', signal: abort.signal,
+      }));
+      if (!current || !ownsToken()) return;
+      if (current.user?.userId !== pendingAuth.user?.userId || !Number.isInteger(current.settingsRevision)) {
+        throw new Error('Could not confirm the current sign-in.');
+      }
+      const canonical = await readTermsResponse(await fetch(API_ROUTES.AUTH.PROFILE, {
         method: 'PUT',
+        signal: abort.signal,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({ termsAccepted: true, expectedSettingsRevision: current.settingsRevision }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to save terms acceptance');
-      }
-
-      if (localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== authToken) {
-        throw new Error('Sign-in session changed');
-      }
-      const canonical: AuthApiResponse = await response.json();
+      }));
+      if (!canonical || !ownsToken()) return;
       if (canonical.user?.userId !== pendingAuth.user?.userId || canonical.profile?.userId !== pendingAuth.user?.userId ||
           canonical.profile?.termsAccepted !== true || canonical.sessionId !== current.sessionId || !Number.isInteger(canonical.settingsRevision)) {
         throw new Error('Terms acceptance was not confirmed.');
@@ -156,60 +163,56 @@ export const GoogleCallbackPage: React.FC = () => {
       setStatus('success');
     } catch (err) {
       console.error('[google-auth] Terms acceptance error:', err);
-      setErrorMsg('Failed to save terms acceptance. Please try again.');
+      if (ownsToken()) setErrorMsg('Failed to save terms acceptance. Please try again.');
       // Keep the checkbox and retry action available; do not authenticate on failure.
     } finally {
+      window.clearTimeout(timeout);
       setIsAccepting(false);
     }
   };
 
-  const handleReplaceSession = () => {
-    if (!activeSessionId || restarting.current) return;
-    restarting.current = true;
-    setIsRestarting(true);
-    window.location.href = `${API_ROUTES.AUTH.GOOGLE}?replaceSessionId=${encodeURIComponent(activeSessionId)}`;
-  };
-
-  if (hasPendingLogout) return <div className="p-6"><Link to="/auth/sign-in">Finish signing out before signing in again</Link></div>;
-  if (pendingLoginCount > 0) return <LoginRecovery />;
-  if (!isAuthenticated && sessionCheckError) return <SessionCheck error={sessionCheckError} onRetry={refreshProfile} />;
+  if (hasPendingLogout || (!googleAuthResult && (restoringSavedSession ||
+      (!isAuthenticated && sessionCheckError && pendingLoginCount === 0)))) {
+    return <Navigate to="/auth/sign-in" replace />;
+  }
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-gray-50 p-4">
-      <Card className="w-full max-w-md">
+    <div className="flex items-center justify-center min-h-screen bg-slate-50 dark:bg-slate-950 p-4">
+      <Card className="w-full max-w-md bg-white text-slate-900 border-blue-100 shadow-lg">
         <CardHeader>
           <CardTitle className="text-center">Google Sign-In</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col items-center gap-4 py-8">
-          {status === 'processing' && (
+          {status === 'processing' && (pendingLoginCount === 0 || loginRecoveryBusy) && (
             <>
-              <Loader2 className="w-12 h-12 animate-spin text-blue-500" />
-              <p className="text-gray-600">Completing sign-in...</p>
+              <Loader2 className="w-12 h-12 animate-spin text-blue-600" />
+              <p className="text-slate-600">Completing sign-in...</p>
             </>
           )}
+          {pendingLoginCount > 0 && <LoginRecoveryActions submitting={loginRecoveryBusy} />}
 
           {/* 2026-02-13: Terms acceptance step for new Google users */}
-          {status === 'terms' && (
+          {pendingLoginCount === 0 && status === 'terms' && (
             <>
-              <FileText className="w-12 h-12 text-blue-500" />
+              <FileText className="w-12 h-12 text-blue-600" />
               <div className="text-center space-y-4 w-full">
                 <p className="font-medium text-lg">Welcome to Vecto Pilot!</p>
-                <p className="text-sm text-gray-500">
+                <p className="text-sm text-slate-600">
                   Your account has been created. Please accept our terms to continue.
                 </p>
 
-                <div className="flex items-start gap-3 p-4 bg-gray-50 rounded-lg text-left">
+                <div className="flex items-start gap-3 p-4 bg-slate-50 rounded-lg text-left">
                   <Checkbox
                     id="google-terms"
                     checked={termsAccepted}
                     onCheckedChange={(checked) => setTermsAccepted(checked === true)}
                   />
-                  <label htmlFor="google-terms" className="text-sm text-gray-700 cursor-pointer leading-relaxed">
+                  <label htmlFor="google-terms" className="text-sm text-slate-700 cursor-pointer leading-relaxed">
                     I agree to the{' '}
                     <Link
                       to="/auth/terms"
                       target="_blank"
-                      className="text-blue-600 hover:underline"
+                      className="text-blue-700 hover:underline"
                     >
                       Terms and Conditions
                     </Link>
@@ -217,18 +220,18 @@ export const GoogleCallbackPage: React.FC = () => {
                     <Link
                       to="/co-pilot/policy"
                       target="_blank"
-                      className="text-blue-600 hover:underline"
+                      className="text-blue-700 hover:underline"
                     >
                       Privacy Policy
                     </Link>
                   </label>
                 </div>
 
-                {errorMsg && <p role="alert" className="text-sm text-red-600">{errorMsg}</p>}
+                {errorMsg && <p role="alert" className="text-sm text-red-700">{errorMsg}</p>}
                 <Button
                   onClick={handleAcceptTerms}
                   disabled={!termsAccepted || isAccepting}
-                  className="w-full bg-blue-600 hover:bg-blue-700"
+                  className="w-full bg-blue-600 text-white hover:bg-blue-700 disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-100"
                 >
                   {isAccepting ? (
                     <>
@@ -243,42 +246,32 @@ export const GoogleCallbackPage: React.FC = () => {
             </>
           )}
 
-          {status === 'success' && (
+          {pendingLoginCount === 0 && status === 'success' && (
             <>
-              <CheckCircle2 className="w-12 h-12 text-green-500" />
+              <CheckCircle2 className="w-12 h-12 text-emerald-700" />
               <div className="text-center">
                 <p className="font-medium text-lg">Signed In Successfully!</p>
                 {passwordRevoked ? (
                   <>
-                    <p role="status" className="text-sm text-gray-700 mt-2">
+                    <p role="status" className="text-sm text-slate-700 mt-2">
                       Your old password was disabled. Use Google to sign in, or reset your password.
                     </p>
-                    <Button className="mt-4" onClick={() => { dismissGoogleAuthResult(); navigate('/co-pilot/strategy'); }}>Continue</Button>
+                    <Button className="mt-4 bg-blue-600 text-white hover:bg-blue-700" onClick={() => { dismissGoogleAuthResult(); navigate('/co-pilot/strategy'); }}>Continue</Button>
                   </>
-                ) : <p className="text-sm text-gray-500">Redirecting...</p>}
+                ) : <p className="text-sm text-slate-600">Redirecting...</p>}
               </div>
             </>
           )}
 
-          {status === 'error' && (
+          {pendingLoginCount === 0 && status === 'error' && (
             <>
-              <AlertCircle className="w-12 h-12 text-red-500" />
+              <AlertCircle className="w-12 h-12 text-red-700" />
               <div className="text-center">
-                <p className="font-medium text-lg text-red-600">Sign-In Failed</p>
-                <p role="alert" className="text-sm text-gray-500 mt-2">{errorMsg}</p>
-                {activeSessionId && <>
-                  <p className="text-sm text-gray-600 mt-3">
-                    Google will verify your account again, then close your other sessions and sign you in here. Any other signed-in devices will be signed out.
-                  </p>
-                  <Button className="mt-4 w-full h-auto min-h-10 whitespace-normal px-3 py-2" onClick={handleReplaceSession} disabled={isRestarting}>
-                    {isRestarting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                    {isRestarting ? 'Opening Google…' : 'Close other sessions and sign in'}
-                  </Button>
-                </>}
+                <p className="font-medium text-lg text-red-700">Sign-In Failed</p>
+                <p role="alert" className="text-sm text-slate-600 mt-2">{errorMsg}</p>
                 <button
                   onClick={() => navigate('/auth/sign-in')}
-                  disabled={isRestarting}
-                  className="mt-4 px-4 py-2 text-sm text-blue-600 hover:underline"
+                  className="mt-4 px-4 py-2 text-sm text-blue-700 hover:underline"
                 >
                   Back to Sign In
                 </button>

@@ -239,6 +239,14 @@ const EVENT_CATEGORIES = [
   }
 ];
 
+const CIVIC_EVENT_SEARCH = [{
+  name: 'civic_and_campus',
+  description: 'Officially scheduled street races, parades, public ceremonies and campus gatherings with evidence of substantial pickup demand. Check municipal and university calendars for events beyond the initial arena and entertainment listings',
+  searchTerms: (market, state, date) => `city university calendars graduation commencement parade race road closures ${market} ${state} ${date}`,
+  eventTypes: ['community', 'sports', 'festival'],
+  maxEvents: 6,
+}];
+
 /**
  * Deduplicate events based on normalized name, address, and time (HASH dedup, Rule 16).
  *
@@ -559,7 +567,7 @@ DO NOT use any other category values.`;
  * (EVENT_CATEGORIES) replaced an earlier 5-category approach and a single-search
  * fallback (now-deleted _fetchEventsWithGemini3ProPreviewLegacy).
  */
-async function fetchEventsWithGemini3ProPreview({ snapshot, signal, date, onCategory }) {
+async function fetchEventsWithGemini3ProPreview({ snapshot, signal, date, categories, onCategory }) {
   signal?.throwIfAborted();
   // 2026-01-09: Require ALL location data - no fallbacks for global app
   if (!snapshot?.city || !snapshot?.state || !snapshot?.timezone) {
@@ -601,7 +609,7 @@ async function fetchEventsWithGemini3ProPreview({ snapshot, signal, date, onCate
     throw new Error('GEMINI_API_KEY required for event discovery');
   }
 
-  briefingLog.ai(2, 'Briefer', `events for ${market || '[unknown-market]'} market (driver in ${city}) - 2 focused searches (${EVENT_SEARCH_TIMEOUT_MS / 1000}s timeout each)`);
+  briefingLog.ai(2, 'Briefer', `events for ${market || '[unknown-market]'} market (driver in ${city}) - ${categories.length} focused searches (${EVENT_SEARCH_TIMEOUT_MS / 1000}s timeout each)`);
 
   // PARALLEL CATEGORY SEARCHES - 2 focused searches (high_impact + local_entertainment)
   // Each category runs independently, results are merged and deduplicated
@@ -612,7 +620,7 @@ async function fetchEventsWithGemini3ProPreview({ snapshot, signal, date, onCate
   // concurrent responses cannot overwrite progress or outlive this generation.
   let progressQueue = Promise.resolve();
 
-  const categoryPromises = EVENT_CATEGORIES.map(category =>
+  const categoryPromises = categories.map(category =>
     withTimeout(
       requestSignal => fetchEventCategory({ category, city, state, market, country: snapshot.country.toUpperCase(), lat, lng, date, timezone, signal: requestSignal }),
       EVENT_SEARCH_TIMEOUT_MS,
@@ -685,7 +693,7 @@ function mergeEventCategoryResults(categoryResults, { elapsedMs = null } = {}) {
     }
   }
 
-  if (elapsedMs !== null) briefingLog.done(2, `Briefer: ${allEvents.length} unique events (${totalFound} total from 2 searches, ${sourceRejections.length} incomplete) in ${elapsedMs}ms`, OP.AI);
+  if (elapsedMs !== null) briefingLog.done(2, `Briefer: ${allEvents.length} unique events (${totalFound} total from ${categoryResults.length} searches, ${sourceRejections.length} incomplete) in ${elapsedMs}ms`, OP.AI);
 
   // Every category completed. Preserve provided no-data explanations; bare-array
   // providers retain the existing successful-empty contract.
@@ -910,7 +918,7 @@ function createEventVerifier({ snapshot, todayStr, signal, progress }) {
  *   eligible cards while discovery continues; never indicates completion
  * @returns {Promise<{items: Array, reason: string|null, provider: string}>}
  */
-export async function fetchEventsForBriefing({ snapshot, signal, progress = { stage: 'preflight', candidate: null }, onProgress } = {}) {
+export async function fetchEventsForBriefing({ snapshot, signal, progress = { stage: 'preflight', candidate: null }, onProgress, followup = false } = {}) {
   signal?.throwIfAborted();
   if (!snapshot) {
     throw new Error('Snapshot is required for events fetch');
@@ -972,13 +980,14 @@ export async function fetchEventsForBriefing({ snapshot, signal, progress = { st
   let discoveryReason = null;
   const candidates = createCandidateLedger();
   const verifier = createEventVerifier({ snapshot, todayStr, signal, progress });
+  const categories = followup ? CIVIC_EVENT_SEARCH : EVENT_CATEGORIES;
   const completedCategories = new Map();
   let publishedItems = '[]';
   const onCategory = onProgress ? async result => {
     completedCategories.set(result.category, result);
     // Keep the historical category order even when the responses arrive in the
     // opposite order, then reapply the same combined raw and normalized dedup.
-    const completed = EVENT_CATEGORIES.map(category => completedCategories.get(category.name)).filter(Boolean);
+    const completed = categories.map(category => completedCategories.get(category.name)).filter(Boolean);
     const merged = mergeEventCategoryResults(completed);
     const prepared = verifier.prepare(merged.items);
     const impactRank = { high: 3, medium: 2, low: 1 };
@@ -1001,7 +1010,7 @@ export async function fetchEventsForBriefing({ snapshot, signal, progress = { st
   progress.stage = 'discovery';
   try {
     // Run parallel category search using configured Briefer model
-    const discoveryResult = await fetchEventsWithGemini3ProPreview({ snapshot, signal, date: todayStr, onCategory });
+    const discoveryResult = await fetchEventsWithGemini3ProPreview({ snapshot, signal, date: todayStr, categories, onCategory });
     discoveryReason = discoveryResult.reason;
     candidates.counts.discovered = discoveryResult.found;
     candidates.counts.duplicates = discoveryResult.duplicates;

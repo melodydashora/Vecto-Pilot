@@ -21,10 +21,10 @@ export default function LimitsCard({ form }: Props) {
   const arp = useWatch({ control: form.control, name: 'global.acceptance_rate_protection' });
 
   return (
-    <Card className="bg-white border-gray-200 shadow-sm">
+    <Card className="border-blue-100 shadow-md dark:border-slate-700">
       <CardHeader className="pb-4">
         <CardTitle className="flex items-center gap-2 text-lg">
-          <Timer className="h-5 w-5 text-amber-500" />
+          <Timer className="h-5 w-5 text-amber-700 dark:text-amber-400" />
           Limits
         </CardTitle>
         <CardDescription>Caps on pickup distance and total trip time</CardDescription>
@@ -42,7 +42,7 @@ export default function LimitsCard({ form }: Props) {
           help="Reject offers with a long deadhead to reach the rider."
         />
         {pickupLimits && (
-          <div className="space-y-4 rounded-lg border border-gray-200 p-3">
+          <div className="space-y-4 rounded-lg border border-border p-3">
             {/* Members are nullish in the schema — fall back to the seed values for display */}
             <SliderRow
               label="Max pickup miles"
@@ -69,7 +69,7 @@ export default function LimitsCard({ form }: Props) {
           </div>
         )}
 
-        <Separator className="bg-gray-200" />
+        <Separator />
 
         {/* Total-time limit + unless-conjunction */}
         <SwitchRow
@@ -85,7 +85,7 @@ export default function LimitsCard({ form }: Props) {
           help="Reject long trips unless they pay well enough."
         />
         {timeLimit && (
-          <div className="space-y-4 rounded-lg border border-gray-200 p-3">
+          <div className="space-y-4 rounded-lg border border-border p-3">
             <SliderRow
               label="Max total minutes"
               value={timeLimit.max_total_minutes}
@@ -97,7 +97,7 @@ export default function LimitsCard({ form }: Props) {
                 form.setValue('global.time_limit', { ...timeLimit, max_total_minutes: v }, { shouldDirty: true })
               }
             />
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               …unless the offer pays at least BOTH rates below:
             </p>
             {/* unless is nullable in the schema — display seeds, write the full pair */}
@@ -148,7 +148,7 @@ export default function LimitsCard({ form }: Props) {
           </div>
         )}
 
-        <Separator className="bg-gray-200" />
+        <Separator />
 
         {/* Acceptance-rate protection */}
         <SwitchRow
@@ -164,7 +164,7 @@ export default function LimitsCard({ form }: Props) {
           help="A fallback ACCEPT to protect your acceptance rate on decent offers."
         />
         {arp && (
-          <div className="space-y-4 rounded-lg border border-gray-200 p-3">
+          <div className="space-y-4 rounded-lg border border-border p-3">
             <SliderRow
               label="Min $ per total mile"
               value={arp.min_per_total_mile}

@@ -39,20 +39,20 @@ export function TrafficCard({ trafficData, isTrafficLoading }: TrafficCardProps)
 
   const getCongestionColor = (level: string) => {
     switch (level) {
-      case 'high': return 'text-red-600';
-      case 'medium': return 'text-yellow-600';
-      default: return 'text-green-600';
+      case 'high': return 'text-red-800';
+      case 'medium': return 'text-yellow-800';
+      default: return 'text-green-800';
     }
   };
 
   return (
-    <Card className="bg-gradient-to-r from-orange-50 to-amber-50 border-orange-200">
-      <CardHeader 
-        className="pb-2 cursor-pointer hover:bg-orange-100/50 transition-colors"
-        onClick={() => setExpandedTraffic(!expandedTraffic)}
-      >
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base flex items-center gap-2">
+    <Card className="bg-gradient-to-r text-slate-900 from-orange-50 to-amber-50 border-orange-200">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">
+          <button type="button" aria-label="Traffic conditions" aria-expanded={expandedTraffic}
+            onClick={() => setExpandedTraffic(value => !value)}
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded text-left focus-visible:outline">
+            <span className="flex items-center gap-2">
             {!traffic ? (
               <Loader className="w-5 h-5 animate-spin text-orange-600" />
             ) : (
@@ -66,13 +66,14 @@ export function TrafficCard({ trafficData, isTrafficLoading }: TrafficCardProps)
                 )}
               </>
             )}
-          </CardTitle>
+            </span>
           {expandedTraffic ? (
             <ChevronUp className="w-5 h-5 text-orange-600" />
           ) : (
             <ChevronDown className="w-5 h-5 text-orange-600" />
           )}
-        </div>
+          </button>
+        </CardTitle>
       </CardHeader>
       {expandedTraffic && (
         <CardContent>
@@ -115,6 +116,7 @@ export function TrafficCard({ trafficData, isTrafficLoading }: TrafficCardProps)
               {traffic.incidents && traffic.incidents.length > 0 && (
                 <div className="border border-orange-200 rounded-lg overflow-hidden">
                   <button
+                    type="button" aria-expanded={expandedIncidents}
                     onClick={(e) => {
                       e.stopPropagation();
                       setExpandedIncidents(!expandedIncidents);
@@ -159,7 +161,7 @@ export function TrafficCard({ trafficData, isTrafficLoading }: TrafficCardProps)
               )}
             </div>
           ) : (
-            <p className="text-gray-500 text-sm">Traffic data not available</p>
+            <p className="text-slate-600 text-sm">Traffic data not available</p>
           )}
         </CardContent>
       )}

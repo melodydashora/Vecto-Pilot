@@ -82,6 +82,24 @@ test('pending snapshot B keeps A as explicitly previous guidance alongside the c
   expect(screen.queryByTestId('immediate-strategy-card')).not.toBeInTheDocument();
 });
 
+test('a verified venue-only failure preserves dated advice without active feedback or historical controls', () => {
+  mockState.strategyData = { status: 'error', snapshotId: 'snapshot-b', error: 'strategy_failed', failedStep: 'venues', briefingStatus: 'complete',
+    generatedAt: '2026-09-29T18:01:00Z', strategyUpdatedAt: '2026-09-29T18:02:00Z', snapshotCreatedAt: '2026-09-29T17:59:00Z',
+    strategyFresh: false, savedStrategyForNow: 'Earlier saved guidance' };
+  mockLocation.timeZone = 'America/Chicago';
+  const view = render(<Page />);
+  const saved = screen.getByTestId('strategy-saved-advice');
+  expect(saved).toHaveTextContent('Earlier saved guidance');
+  expect(saved).toHaveTextContent('Venue recommendations are unavailable');
+  expect(saved.querySelector('time')).toHaveAttribute('datetime', '2026-09-29T18:01:00Z');
+  expect(saved.querySelector('button,a,[data-place-id]')).toBeNull();
+  expect(screen.queryByTestId('previous-strategy-card')).toBeNull();
+  expect(screen.queryByTestId('button-strategy-feedback-static')).toBeNull();
+  mockState.strategyData = { ...mockState.strategyData, snapshotId: 'different-source' };
+  view.rerender(<Page />);
+  expect(screen.queryByText('Earlier saved guidance')).toBeNull();
+});
+
 test('history is read-only text and cannot attach historical venue IDs, feedback, navigation or dwell', () => {
   render(<Page />);
   const card = screen.getByTestId('previous-strategy-card');
@@ -95,20 +113,24 @@ test('history is read-only text and cannot attach historical venue IDs, feedback
   }
 });
 
-test('missing GPS retains previous text while keeping the actual current GPS prompt visible', () => {
+test.each(['detecting', 'saved session', 'blocked', 'lookup failed'])('location status during %s leaves prior guidance visible without another GPS prompt', phase => {
   mockState.coords = null;
+  mockLocation = { ...mockLocation, contextReady: false, isLoading: phase === 'detecting',
+    locationError: phase === 'blocked' ? { code: 'location_permission_denied', message: 'Location unavailable' }
+      : phase === 'lookup failed' ? { code: 'context_preparation_failed', message: 'Could not load conditions' } : null };
+  mockSetup.loading = phase === 'saved session';
   render(<Page />);
   expect(screen.getByTestId('previous-strategy-card')).toHaveTextContent(history.text);
-  expect(screen.getByTestId('strategy-needs-gps')).toHaveTextContent('GPS Required for Strategy');
-  expect(screen.getByRole('button', { name: 'Enable GPS' })).toBeEnabled();
+  expect(screen.queryByText(/Enable GPS|GPS Required|GPS Location Required/i)).not.toBeInTheDocument();
+  expect(screen.getByTestId('button-start-strategy')).toBeDisabled();
   expect(screen.queryByTestId('current-map-fixture')).not.toBeInTheDocument();
+  expect(mockRefreshGPS).not.toHaveBeenCalled();
 });
-
 test('a current failure stays visible alongside previous guidance instead of becoming fresh success', () => {
   mockState.strategyData = { status: 'failed' }; mockState.isStrategyFetching = false;
   render(<Page />);
   expect(screen.getByTestId('previous-strategy-card')).toHaveTextContent(history.text);
-  expect(screen.getByTestId('strategy-failed-card')).toHaveTextContent('Strategy Generation Failed');
+  expect(screen.getByTestId('strategy-failed-card')).toHaveTextContent('Strategy couldn’t finish');
   expect(screen.queryByTestId('immediate-strategy-card')).not.toBeInTheDocument();
 });
 

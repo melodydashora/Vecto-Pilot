@@ -55,7 +55,7 @@ export function WeatherCard({ weatherData, timezone }: WeatherCardProps) {
   // the app silently substituted fallback weather for a failed observation.
   if (weatherData?._generationFailed) {
     return (
-      <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 border-blue-200">
+      <Card className="bg-gradient-to-r text-slate-900 from-blue-50 to-indigo-50 border-blue-200">
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
             <Cloud className="w-5 h-5 text-blue-600" />
@@ -63,7 +63,7 @@ export function WeatherCard({ weatherData, timezone }: WeatherCardProps) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="text-sm text-gray-600" role="status">Weather temporarily unavailable for this snapshot — new strategy is waiting for a complete briefing.</div>
+          <div className="text-sm text-gray-600" role="status">Weather temporarily unavailable for this location.</div>
         </CardContent>
       </Card>
     );
@@ -72,7 +72,7 @@ export function WeatherCard({ weatherData, timezone }: WeatherCardProps) {
   if (weatherData?._pending || !Array.isArray(weather?.forecast) || weather.forecast.length === 0) {
     const pending = !weatherData?._exhausted && (!weatherData || weatherData._pending === true);
     return (
-      <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 border-blue-200">
+      <Card className="bg-gradient-to-r text-slate-900 from-blue-50 to-indigo-50 border-blue-200">
         <CardContent className="p-6">
           <div className="flex items-center justify-center py-4" role="status">
             {pending && <Loader className="w-5 h-5 animate-spin text-blue-600 mr-2" />}
@@ -95,7 +95,7 @@ export function WeatherCard({ weatherData, timezone }: WeatherCardProps) {
   };
 
   return (
-    <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 border-blue-200">
+    <Card className="bg-gradient-to-r text-slate-900 from-blue-50 to-indigo-50 border-blue-200">
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center gap-2">
           <Cloud className="w-5 h-5 text-blue-600" />
@@ -106,7 +106,7 @@ export function WeatherCard({ weatherData, timezone }: WeatherCardProps) {
         <div className="flex gap-3 overflow-x-auto pb-2">
           {weather.forecast.slice(0, 6).map((hour, idx) => (
             <div key={idx} className="flex flex-col items-center min-w-[70px] text-center p-2 bg-white/50 rounded">
-              <span className="text-xs text-gray-500 font-medium">
+              <span className="text-xs text-slate-600 font-medium">
                 {forecastHourLabel(hour.time, timezone)}
               </span>
               <div className="my-1">{getWeatherIcon(hour.conditionType, hour.isDaytime)}</div>

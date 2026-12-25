@@ -7,8 +7,8 @@ import { appendFile } from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { db } from '../../db/drizzle.js';
-import { snapshots, strategies, driver_profiles } from '../../../shared/schema.js';
-import { eq, desc, sql } from 'drizzle-orm';
+import { snapshots, strategies, driver_profiles, users } from '../../../shared/schema.js';
+import { and, eq, desc, sql } from 'drizzle-orm';
 import { rideshareCoachDAL } from '../../lib/ai/rideshare-coach-dal.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { isOperator } from '../../middleware/require-operator.js';
@@ -24,10 +24,12 @@ import { saveMemoWithReceipt } from '../rideshare-coach/memos.js';
 // from the registry (COACH_VOICE_LIVE role), never a hardcoded model string.
 import { getRoleConfig } from '../../lib/ai/model-registry.js';
 import { formatCoachSourceContext } from '../../lib/ai/coach-source-context.js';
+import { readCoachEventFollowup } from '../../lib/ai/coach-event-followup.js';
 import { getCoachContextProgress } from '../../lib/ai/coach-context-progress.js';
 import { readOwnedCoachSnapshot } from '../../lib/location/coach-snapshot.js';
 import { readCoachResponse } from '../../lib/ai/adapters/coach-responses.js';
 // @ts-ignore
+import { CoachProviderError } from '../../lib/ai/adapters/openai-failure.js';
 import { getEnhancedProjectContext } from '../../agent/enhanced-context.js';
 
 const router = Router();
@@ -644,7 +646,8 @@ router.get('/context/:snapshotId', requireAuth, requireSnapshotOwnership, async 
         rideshareCoachDAL.getOfferHistory(req.auth.userId, 20),
       ]);
       res.setHeader('Cache-Control', 'no-store');
-      return res.json({ ...getCoachContextProgress({ snapshot: coachSnapshot ?? sourceSnapshot, sourceSnapshot, strategy, briefing, offerHistory }),
+      const eventUpdates = await readCoachEventFollowup(sourceSnapshot, briefing, req.auth.userId, coachSnapshot);
+      return res.json({ ...getCoachContextProgress({ snapshot: coachSnapshot ?? sourceSnapshot, sourceSnapshot, strategy, briefing, offerHistory, eventUpdates }),
         ...(coachSnapshot && { coach_snapshot_id: coachSnapshot.snapshot_id, source_snapshot_id: sourceSnapshotId }) });
     }
     // Use CoachDAL for read-only access
@@ -658,6 +661,7 @@ router.get('/context/:snapshotId', requireAuth, requireSnapshotOwnership, async 
       saved_context_source: context.savedContextSource ?? null,
       strategy: context.strategy,
       briefing: context.briefing,
+      event_updates: context.eventUpdates ?? null,
       smart_blocks: context.smartBlocks,
       count: context.smartBlocks.length,
       progress: context.progress,
@@ -762,26 +766,24 @@ router.post('/', requireAuth, async (req, res) => {
           activeSnapshotId = resolution.snapshot_id;
           console.log('[COACH] Resolved strategy_id to snapshot_id:', activeSnapshotId);
         }
-      } else if (!coachSnapshot) {
-        // 2026-03-17: SECURITY FIX (F-6) — Use authenticated userId, not body userId.
-        // Previously req.body.userId was used as fallback, allowing any authenticated
-        // user to load another user's snapshot by supplying arbitrary userId.
-        const [latestSnap] = await db
+      } else if (!coachSnapshot && req.auth.sessionId) {
+        // The first question may arrive before the client has a receipt.
+        // Follow the signed-in session's pointer, even when the user has
+        // older locations in history. A pending capture has no matching row.
+        const [current] = await db
           .select({ snapshot_id: snapshots.snapshot_id })
           .from(snapshots)
-          .where(sql`${snapshots.user_id} = ${authUserId} AND COALESCE(${snapshots.permissions}->>'context_kind', '') <> 'coach'`)
-          .orderBy(desc(snapshots.created_at))
+          .innerJoin(users, eq(users.current_snapshot_id, snapshots.snapshot_id))
+          .where(and(eq(users.user_id, authUserId), eq(users.session_id, req.auth.sessionId),
+            eq(snapshots.user_id, users.user_id), eq(snapshots.session_id, users.session_id),
+            sql`COALESCE(${snapshots.permissions}->>'context_kind', '') <> 'coach'`))
           .limit(1);
-
-        if (latestSnap) {
-          activeSnapshotId = latestSnap.snapshot_id;
-          console.log('[COACH] Using latest snapshot for authenticated user:', activeSnapshotId);
-        }
+        activeSnapshotId = current?.snapshot_id ?? null;
       }
 
       // 2026-08-11: client-supplied snapshot/strategy ids must be owned by the
       // authenticated user before any context loads (multi-user app). The
-      // latest-own-snapshot branch above is inherently owned and skips this.
+      // current session lookup above already checks ownership.
       if (activeSnapshotId && (snapshotId || strategyId)) {
         const owned = await verifySnapshotOwnership(activeSnapshotId, authUserId);
         if (!owned.ok) return res.status(owned.status).json(owned.body);
@@ -789,6 +791,8 @@ router.post('/', requireAuth, async (req, res) => {
           coachContextRequested = true;
           coachSnapshot ??= await readOwnedCoachSnapshot(req.auth, activeSnapshotId);
           activeSnapshotId = null;
+        } else if (!coachSnapshot && owned.snapshot && owned.snapshot.session_id !== req.auth.sessionId) {
+          return res.status(409).json({ code: 'coach_snapshot_unavailable', message: 'Refresh Coach location for this session.' });
         }
       }
 
@@ -806,7 +810,7 @@ router.post('/', requireAuth, async (req, res) => {
         console.log(`[COACH] Full context loaded - Status: ${fullContext.status} | Snapshot: ${activeSnapshotId}`);
         console.log(`[COACH] Context includes: ${fullContext.smartBlocks?.length || 0} venues, briefing=${!!fullContext.briefing}, driverProfile=${!!fullContext.driverProfile}, vehicle=${!!fullContext.driverVehicle}`);
       } else {
-        contextInfo = '\n\n⏳ No location snapshot available yet. Enable GPS to receive personalized strategy advice.';
+        contextInfo = '\n\nNo verified location for this session. Do not infer the current location from history.';
       }
 
       // An owned saved snapshot supersedes a stale or conflicting browser copy.
@@ -818,9 +822,8 @@ router.post('/', requireAuth, async (req, res) => {
         console.warn('[COACH] No timezone from client copy or DB snapshot row - cannot provide time context');
         return res.status(400).json({
           error: 'TIMEZONE_REQUIRED',
-          message: 'Location snapshot with timezone required for coach. Please enable GPS and refresh.',
-          code: 'missing_timezone',
-          hint: 'Ensure GPS is enabled and location permission granted'
+          message: 'Refresh Coach location to add your local time.',
+          code: 'missing_timezone'
         });
       }
       const userLocalDate = new Date().toLocaleDateString('en-US', {
@@ -1449,11 +1452,26 @@ Full transparency. Maximum insight.
       res.end();
     } catch (error) {
       if (res.destroyed) return;
-      console.error('[COACH] Provider request error:', error.message);
-      const friendlyMsg = error.name === 'AbortError'
-        ? 'Coach request was canceled.'
-        : 'Coach could not complete this request. Please check your saved notes and reported memos before trying again.';
-      res.write(`data: ${JSON.stringify({ done: true, error: friendlyMsg })}\n\n`);
+      // A provider failure is known to precede action parsing. Never suggest
+      // a retry is safe after an ambiguous disconnect or a write failure.
+      const providerFailure = error instanceof CoachProviderError || error.code === 'coach_not_configured';
+      if (providerFailure) {
+        const reason = error.reason || 'not_configured';
+        console.error('[COACH] Provider request failed', { reason });
+        const busy = reason === 'rate_limited';
+        const interrupted = reason === 'incomplete' || reason === 'provider_failed';
+        const message = busy ? 'Coach is busy. Try again in a minute.'
+          : interrupted ? 'Coach couldn’t finish that reply. Try again.'
+            : 'Coach is temporarily unavailable. Please try again later.';
+        res.write(`data: ${JSON.stringify({ done: true, error: message,
+          code: busy ? 'coach_busy' : interrupted ? 'coach_interrupted' : 'coach_unavailable' })}\n\n`);
+      } else {
+        console.error('[COACH] Request did not complete', { aborted: ac.signal.aborted });
+        const friendlyMsg = error.name === 'AbortError'
+          ? 'Coach request was canceled.'
+          : 'Coach could not confirm this request. Check your saved changes before trying again.';
+        res.write(`data: ${JSON.stringify({ done: true, error: friendlyMsg })}\n\n`);
+      }
       res.end();
     }
 

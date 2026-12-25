@@ -3,9 +3,11 @@
 import React, { memo } from 'react';
 import BriefingTab from '@/components/BriefingTab';
 import { useCoPilot } from '@/contexts/co-pilot-context';
+import { useLocation } from '@/contexts/location-context-clean';
 
 function BriefingPage() {
   const { contextSnapshotId, timezone, briefingData } = useCoPilot();
+  const location = useLocation();
   const { isLoading } = briefingData;
 
   return (
@@ -13,12 +15,14 @@ function BriefingPage() {
       {(briefingData.generationError || briefingData.isRetryExhausted) && (
         <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           {briefingData.generationError
-            ? 'Briefing is incomplete. Collected data is preserved below. Strategy requires the complete Briefing.'
-            : 'Briefing updates are unavailable. Collected data is preserved below; completion has not been confirmed.'}
+            ? 'Some Briefing sections are incomplete. Available results are shown in each tab.'
+            : 'Briefing updates are unavailable. The tabs show the last confirmed results.'}
         </p>
       )}
       <BriefingTab
+        updatesStopped={!!briefingData.generationError || briefingData.isRetryExhausted}
         snapshotId={contextSnapshotId || undefined}
+        locationStatus={location.locationError?.message || (location.isLoading ? 'Getting your location for Briefing…' : undefined)}
         timezone={timezone}
         weatherData={briefingData.weatherData}
         trafficData={briefingData.trafficData}

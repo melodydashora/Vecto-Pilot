@@ -1,7 +1,7 @@
 import React from 'react';
 import '@testing-library/jest-dom/jest-globals';
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
 import { QUERY_KEYS } from '@/constants/apiRoutes';
@@ -59,7 +59,10 @@ function aggregate() {
   };
 }
 
-function mount(data: ReturnType<typeof aggregate>) {
+function selectSection(name: string) {
+  fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
+}
+function mount(data: ReturnType<typeof aggregate>, section = 'Events') {
   global.fetch = jest.fn<typeof fetch>(async input => {
     const url = String(input);
     if (url.startsWith('/api/briefing/snapshot/')) return response(data);
@@ -70,6 +73,8 @@ function mount(data: ReturnType<typeof aggregate>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
   render(<QueryClientProvider client={client}><CoPilotProvider><BriefingPage /></CoPilotProvider></QueryClientProvider>);
+  expect(screen.getByRole('tab', { name: 'Weather' })).toHaveAttribute('aria-selected', 'true');
+  selectSection(section);
   return client;
 }
 
@@ -97,7 +102,7 @@ describe('upstream briefing aggregate through its real provider, page, and event
       { schoolName: 'Returning district', closureStart: '2026-09-12', reopeningDate: '2026-09-13', type: 'district', impact: 'high', status: 'closed' },
       { schoolName: 'Returned district', closureStart: '2026-09-10', reopeningDate: '2026-09-12', type: 'district', impact: 'high', status: 'reopening_today' },
     ];
-    mount(data);
+    mount(data, 'School Closures');
     expect(await screen.findByText('Active district')).toBeInTheDocument();
     expect(screen.getByText('Closed: Sep 12, 2026 – Sep 13, 2026')).toBeInTheDocument();
     expect(screen.getByText('Students return: Sep 14, 2026')).toBeInTheDocument();
@@ -147,13 +152,19 @@ describe('upstream briefing aggregate through its real provider, page, and event
     data.briefing.airport_conditions.reason = 'Airport source unavailable';
     mount(data);
     expect(await screen.findByText(/Events are incomplete.*Event discovery unavailable/)).toBeInTheDocument();
-    expect(screen.getByText(/Weather temporarily unavailable/)).toBeInTheDocument();
-    expect(screen.getByText(/Traffic data couldn't be retrieved.*Traffic provider unavailable/)).toBeInTheDocument();
-    expect(screen.getByText(/News couldn't be generated.*News provider unavailable/)).toBeInTheDocument();
-    expect(screen.getByText(/School source unavailable/)).toBeInTheDocument();
-    expect(screen.getByText(/Airport source unavailable/)).toBeInTheDocument();
     expect(screen.queryByText('No events found in your area')).not.toBeInTheDocument();
+    selectSection('Weather');
+    expect(screen.getByText(/Weather temporarily unavailable/)).toBeInTheDocument();
+    selectSection('Traffic');
+    expect(screen.getByText(/Traffic data couldn't be retrieved.*Traffic provider unavailable/)).toBeInTheDocument();
     expect(screen.queryByText('No significant traffic issues')).not.toBeInTheDocument();
+    selectSection('News');
+    expect(screen.getByText(/News couldn't be generated.*News provider unavailable/)).toBeInTheDocument();
+    selectSection('School Closures');
+    expect(screen.getByText(/School source unavailable/)).toBeInTheDocument();
+    selectSection('Airport');
+    expect(screen.getByText(/Airport source unavailable/)).toBeInTheDocument();
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
   });
 
   it('keeps pending and verified-empty events distinct', async () => {
@@ -202,12 +213,27 @@ it('preserves a venue event across display midnight and surfaces missing market 
   expect(screen.queryByText('00:15')).not.toBeInTheDocument();
 });
 
+it('shows unconfirmed sections after retries stop without claiming verified empty or ongoing collection', async () => {
+  const data = aggregate();
+  const client = mount(data, 'News');
+  await waitFor(() => expect(client.getQueryData(QUERY_KEYS.BRIEFING_AGGREGATE('briefing-fixture'))).toBeTruthy());
+  client.setQueryData(QUERY_KEYS.BRIEFING_AGGREGATE('briefing-fixture'), {
+    ...data, briefing: {}, _error: 503, _exhausted: true,
+  });
+  expect(await screen.findByText('News results could not be confirmed for this Briefing.')).toBeVisible();
+  expect(screen.queryByText(/no rideshare news/i)).toBeNull();
+  selectSection('Events');
+  expect(screen.getByText('Events results could not be confirmed for this Briefing.')).toBeVisible();
+  expect(screen.queryByText('Loading events...')).toBeNull();
+});
+
 it('shows a completed event section while another required section remains pending', async () => {
   const data = aggregate();
   data.briefing.school_closures._pending = true;
   data.briefing.events.items = [{ title: 'Ready while schools load', event_start_date: '2026-09-13', event_start_time: '20:00' }];
   mount(data);
   expect(await screen.findByText('Ready while schools load')).toBeInTheDocument();
+  selectSection('School Closures');
   expect(screen.getByText('Loading school closures...')).toBeInTheDocument();
   expect(screen.queryByText('Loading events...')).not.toBeInTheDocument();
 });

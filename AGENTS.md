@@ -37,6 +37,12 @@ Use `bash scripts/start-codex.sh resume --last` to resume the most recent sessio
 with the same connection settings. Plain `codex` still reads this file, but only
 has the MCP connections supplied by its own configuration.
 
+## Driver session behavior
+
+Read the [driver session rules](docs/architecture/DRIVER_SESSION_RULES.md) before
+changing signed-in GPS capture, Briefing completion, Strategy starts or Coach.
+Keep the shared session observation separate from Coach’s independent location.
+
 ## Start with the real project state
 
 1. Read [CLAUDE.md](CLAUDE.md) and

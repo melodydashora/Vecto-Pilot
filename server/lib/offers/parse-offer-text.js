@@ -82,7 +82,7 @@ export function extractHourlyRate(text) {
  * Sometimes pickup time is separated: "9\n5 min (2.2 mi)" — the 9 is unrelated map UI
  *
  * @param {string} text - Raw OCR text
- * @returns {Array<{minutes: number, miles: number}>}
+ * @returns {Array<{minutes: number|null, miles: number}>}
  */
 export function extractTimeDistancePairs(text) {
   // 2026-04-05: SECURITY — input length limit to prevent ReDoS on pathological OCR input
@@ -90,15 +90,43 @@ export function extractTimeDistancePairs(text) {
   const pairs = [];
   // Pattern: X min/mins (Y.Z mi) — handles optional bullet, newline noise, plural
   // 2026-04-05: SECURITY — replaced \d+\.?\d* with \d+(?:\.\d+)? to eliminate ReDoS (CodeQL)
-  const regex = /(\d+)\s*min(?:s|utes?)?\s*\((\d+(?:\.\d+)?)\s*mi\)/gi;
+  const regex = /(<\s*)?(\d+)\s*min(?:s|utes?)?\s*\((\d+(?:\.\d+)?)\s*mi\)/gi;
   let match;
   while ((match = regex.exec(text)) !== null) {
     pairs.push({
-      minutes: parseInt(match[1], 10),
-      miles: parseFloat(match[2]),
+      // Preserve the pair's position without turning "<1 min" into an exact leg.
+      minutes: match[1] ? null : parseInt(match[2], 10),
+      miles: parseFloat(match[3]),
     });
   }
   return pairs;
+}
+
+/** Wait is an estimate distinct from the driver's pickup leg. A displayed
+ * "<1" wait budgets one minute. An absent wait adds nothing. */
+export function pickupWaitFields(value) {
+  if (value == null) return { pickup_wait_minutes: null };
+  const match = /^(<\s*1|\d{1,3})(?:\s*min(?:s|utes?)?)?$/i.exec(
+    typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '',
+  );
+  if (!match) return { pickup_wait_minutes: null, pickup_wait_invalid: true };
+  return { pickup_wait_minutes: match[1].startsWith('<') ? 1 : Number(match[1]) };
+}
+
+function extractPickupWait(text) {
+  const label = /\bwait\s+time\s+at\s+pick[\s-]?up\b\s*[:：]?\s*/gi;
+  let wait = null;
+  for (const m of text.matchAll(label)) {
+    // Don't consume the next trip row when the wait itself was unreadable.
+    const right = text.slice(m.index + m[0].length, m.index + m[0].length + 50);
+    const val = /^(<\s*1|\d{1,3})\s*min(?:s|utes?)?\b(?!\s*\()/i.exec(right)?.[1];
+    const observed = pickupWaitFields(val).pickup_wait_minutes;
+    if (observed == null || (wait != null && wait !== observed)) {
+      return { pickup_wait_minutes: null, pickup_wait_invalid: true };
+    }
+    wait = observed;
+  }
+  return { pickup_wait_minutes: wait };
 }
 
 /**
@@ -121,9 +149,9 @@ export function extractProductType(text) {
   // Keep the longest service label before the short platform/base-product names.
   // In particular XXL and Black SUV must not collapse to UberX or Black: selected
   // services and economic tiers are separate, explicit contracts.
-  const labels = normalized.match(/\b(?:Uber\s*(?:X{1,2}L?(?:\s*(?:Priority|Exclusive|Share))?|Black(?:\s+SUV)?|Comfort)|Lyft(?:\s+(?:Lux\s+Black(?:\s+(?:XL|SUV))?|Black(?:\s+(?:XL|SUV))?|XL|Lux|Shared|Priority))?|Comfort|VIP|Black(?:\s+SUV)?|Share|Uber)\b/gi) || [];
+  const labels = normalized.match(/\b(?:Uber\s*(?:X{1,2}L?(?:\s*(?:Priority|Share))?(?:\s*Exclusive)?|Black(?:\s+SUV)?|Comfort(?:\s*Exclusive)?)|Lyft(?:\s+(?:Lux\s+Black(?:\s+(?:XL|SUV))?|Black(?:\s+(?:XL|SUV))?|XL|Lux|Shared|Priority))?|Comfort(?:\s*Exclusive)?|VIP|Black(?:\s+SUV)?|Share|Uber)\b/gi) || [];
   const canonical = labels.map(label => canonicalOfferProduct(
-    label.replace(/(X{1,2}L?)(Priority|Exclusive|Share)\b/i, '$1 $2'),
+    label.replace(/(X{1,2}L?)(Priority|Exclusive|Share)/i, '$1 $2'),
   )).filter(Boolean);
   return canonical.find(product => product !== 'Uber') || canonical[0] || null;
 }
@@ -237,7 +265,7 @@ export function parseOfferText(rawText) {
   if (!rawText || typeof rawText !== 'string') {
     return {
       price: null, hourly_rate: null,
-      pickup_minutes: null, pickup_miles: null,
+      pickup_minutes: null, pickup_miles: null, pickup_wait_minutes: null,
       ride_minutes: null, ride_miles: null,
       total_miles: null, total_minutes: null,
       per_mile: null, per_minute: null,
@@ -300,7 +328,14 @@ export function parseOfferText(rawText) {
   }
 
   const totalMiles = isDelivery ? deliveryMiles : ((pickupMiles || 0) + (rideMiles || 0) || null);
-  const totalMinutes = isDelivery ? deliveryMinutes : ((pickupMinutes || 0) + (rideMinutes || 0) || null);
+  const wait = isDelivery ? pickupWaitFields(null) : extractPickupWait(rawText);
+  const durationUnknown = !isDelivery && (wait.pickup_wait_invalid || pairs.some(pair => pair.minutes == null)
+    || rideMinutes === 0 || rideMiles === 0);
+  // A lone leg plus a wait is not a complete time estimate. The model may
+  // still supply both legs, so only malformed durations are marked unknown.
+  const partialWithWait = pairs.length < 2 && wait.pickup_wait_minutes != null;
+  const totalMinutes = isDelivery ? deliveryMinutes : durationUnknown || partialWithWait ? null
+    : ((pickupMinutes ?? 0) + (rideMinutes ?? 0) + (wait.pickup_wait_minutes ?? 0) || null);
 
   // Server-side calculations — deterministic, no LLM math needed
   const perMile = (price && totalMiles && totalMiles > 0)
@@ -326,6 +361,8 @@ export function parseOfferText(rawText) {
     price,
     hourly_rate: hourlyRate,
     pickup_minutes: pickupMinutes,
+    ...wait,
+    ...(durationUnknown ? { duration_unknown: true } : {}),
     pickup_miles: pickupMiles,
     ride_minutes: rideMinutes,
     ride_miles: rideMiles,

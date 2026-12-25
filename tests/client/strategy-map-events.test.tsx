@@ -1,6 +1,6 @@
 import React from 'react';
 import { jest, test, expect, beforeEach, afterEach } from '@jest/globals';
-import { render, waitFor, cleanup } from '@testing-library/react';
+import { act, render, cleanup } from '@testing-library/react';
 
 const markers: Array<any> = [];
 const setContent = jest.fn();
@@ -21,7 +21,11 @@ const googleApi = { maps: {
   marker: { AdvancedMarkerElement: Marker },
   event: { addListenerOnce(_target: unknown, _name: string, fn: () => void) { fn(); } },
 } };
-jest.unstable_mockModule('@/lib/maps/google-maps-loader', () => ({ loadGoogleMaps: async () => googleApi, getMapId: () => 'fixture-map' }));
+const loadMap = jest.fn(async () => googleApi);
+jest.unstable_mockModule('@/lib/maps/google-maps-loader', () => ({ loadGoogleMaps: loadMap, getMapId: () => 'fixture-map' }));
+// Flush the synthetic Maps promise and React effects on one clock. A real
+// waitFor timeout races the map deadline when the test process is paused.
+const tick = (ms = 0) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 const { default: StrategyMap } = await import('@/components/strategy/StrategyMap');
 const { filterTodayEvents, filterValidEvents, eventDisplayFields } = await import('@/utils/co-pilot-helpers');
 const event = {
@@ -30,7 +34,7 @@ const event = {
   start_time_iso: '2026-09-30T04:15:00Z', end_time_iso: '2026-09-30T05:30:00Z', timezone: 'America/New_York',
 };
 beforeEach(() => {
-  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask'] });
+  jest.useFakeTimers();
   jest.setSystemTime(new Date('2026-09-30T03:00:00Z'));
   markers.length = 0; setContent.mockClear();
   localStorage.clear();
@@ -38,6 +42,29 @@ beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => { cleanup(); jest.restoreAllMocks(); jest.useRealTimers(); });
+test('a stalled map can retry and ignores a late result from the first load', async () => {
+  let finish!: (value: typeof googleApi) => void;
+  loadMap.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const view = render(<StrategyMap driverLat={41} driverLng={-87} venues={[]} events={[event]} timezone="America/Chicago" />);
+  await tick(15_000);
+  expect(view.getByTestId('map-unavailable')).toBeDefined();
+  await act(async () => { view.getByRole('button', { name: 'Retry map' }).click(); });
+  await tick();
+  expect(view.queryByTestId('map-unavailable')).toBeNull();
+  const active = markers.filter(marker => marker.map);
+  expect(active).toHaveLength(2);
+  await act(async () => { finish(googleApi); });
+  expect(markers.filter(marker => marker.map)).toEqual(active);
+});
+test('the driver marker keeps full numeric precision on first render and refresh', async () => {
+  const view = render(<StrategyMap driverLat={41.123456789} driverLng={-87.987654321} venues={[]} />);
+  await tick();
+  const driver = () => markers.find(m => m.map && m.title === 'Your Location');
+  expect(driver().position).toEqual({ lat: 41.123456789, lng: -87.987654321 });
+  view.rerender(<StrategyMap driverLat={0} driverLng={-1.23e-7} venues={[]} />);
+  await tick();
+  expect(driver().position).toEqual({ lat: 0, lng: -1.23e-7 });
+});
 test('absolute-only events remain eligible for both map and Briefing', () => {
   const onlyAbsolute = { start_time_iso: event.start_time_iso, end_time_iso: event.end_time_iso };
   expect(filterTodayEvents([onlyAbsolute], 'America/Chicago')).toHaveLength(1);
@@ -46,7 +73,8 @@ test('absolute-only events remain eligible for both map and Briefing', () => {
 test('real map keeps zero-coordinate events, displays viewer time and refreshes corrected schedules', async () => {
   const props = { driverLat: 41, driverLng: -87, venues: [], events: [event], timezone: 'America/Chicago' };
   const view = render(<StrategyMap {...props} />);
-  await waitFor(() => expect(markers.find(m => m.title === event.title && m.map)).toBeDefined());
+  await tick();
+  expect(markers.find(m => m.title === event.title && m.map)).toBeDefined();
   const first = markers.find(m => m.title === event.title && m.map);
   expect(first.gmpClickable).toBe(true);
   first.dispatchEvent(new Event('gmp-click'));
@@ -55,7 +83,8 @@ test('real map keeps zero-coordinate events, displays viewer time and refreshes 
   view.rerender(<StrategyMap {...props} driverLat={41.01} />);
   expect(first.map).not.toBeNull();
   view.rerender(<StrategyMap {...props} events={[{ ...event, start_time_iso: '2026-09-30T04:45:00Z' }]} />);
-  await waitFor(() => expect(markers.filter(m => m.title === event.title && m.map)).toHaveLength(1));
+  await tick();
+  expect(markers.filter(m => m.title === event.title && m.map)).toHaveLength(1);
   const latest = markers.find(m => m.title === event.title && m.map);
   expect(latest).not.toBe(first);
   latest.dispatchEvent(new Event('gmp-click'));
@@ -70,7 +99,8 @@ test('a disputed representative end stays unconfirmed while raw reports retain t
   const legacy = { event_start_date: '2026-09-29', event_start_time: '23:15', event_end_time: '23:45', event_end_conflict: true };
   expect({ ...legacy, ...eventDisplayFields(legacy, 'America/Chicago') }.event_end_time).toBeUndefined();
   render(<StrategyMap driverLat={41} driverLng={-87} venues={[]} events={[disputed]} timezone="America/Chicago" />);
-  await waitFor(() => expect(markers.find(m => m.title === event.title && m.map)).toBeDefined());
+  await tick();
+  expect(markers.find(m => m.title === event.title && m.map)).toBeDefined();
   markers.find(m => m.title === event.title && m.map).dispatchEvent(new Event('gmp-click'));
   const popup = String(setContent.mock.calls.at(-1)?.[0]);
   expect(popup).toContain('11:15 PM');
@@ -88,7 +118,8 @@ test('every interactive marker category enables and registers DOM gmp-click, and
       isOpen: true, closingSoon: false, minutesUntilClose: null, lat: 41.2, lng: -87.2 }]}
     events={[event]} incidents={[{ description: 'Synthetic incident', severity: 'high', category: 'Accident', road: 'Synthetic Road',
       location: 'Synthetic location', isHighway: false, delayMinutes: 3, lengthMiles: 1, distanceFromDriver: 2, incidentLat: 41.3, incidentLon: -87.3 }]} />);
-  await waitFor(() => expect(markers.filter(marker => marker.map)).toHaveLength(5));
+  await tick();
+  expect(markers.filter(marker => marker.map)).toHaveLength(5);
   const active = markers.filter(marker => marker.map);
   expect(active.find(marker => marker.title === 'Your Location').gmpClickable).toBe(false);
   for (const marker of active.filter(marker => marker.title !== 'Your Location')) {

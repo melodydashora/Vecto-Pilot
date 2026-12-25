@@ -3,7 +3,8 @@ import { useAuth } from '@/contexts/auth-context';
 import { API_ROUTES } from '@/constants/apiRoutes';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
 import { normalizeCoordinates } from '@shared/coordinates.js';
-import { freshPosition, withSnapshotDeadline } from '@/lib/location/fresh-position';
+import { freshPosition, locationBlockedByPage, withSnapshotDeadline } from '@/lib/location/fresh-position';
+import type { CoachRefreshFailure } from '@/utils/coach/actionsResult';
 import { handleRequestAuthFailure } from '@/lib/session-auth';
 
 export interface CoachSnapshot {
@@ -25,7 +26,9 @@ type State = { scope: Scope; snapshot: CoachSnapshot | null; loading: boolean; r
 const empty: State = { scope: null, snapshot: null, loading: false, refreshing: false, error: null };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const text = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
-const permissionMessage = 'Location permission was denied. Enable precise location, then refresh Coach context.';
+const permissionMessage = () => locationBlockedByPage()
+  ? 'This page blocks location. Open the app in its own tab.'
+  : 'Location permission was denied. Allow location for this site, then refresh Coach.';
 
 function confirmedSnapshot(value: any, scope: NonNullable<Scope>, captureId?: string): CoachSnapshot {
   if (!value || value.ok !== true || value.context_kind !== 'coach' ||
@@ -59,7 +62,8 @@ export function useCoachSnapshot() {
   scopeRef.current = scope;
   const operation = useRef<AbortController | null>(null);
   const captureOperation = useRef<AbortController | null>(null);
-  const captureFlight = useRef<{ scope: Scope; controller: AbortController; promise: Promise<string | null> } | null>(null);
+  const captureFlight = useRef<{ scope: Scope; controller: AbortController; promise: Promise<string | null>;
+    result: Promise<string | CoachRefreshFailure | null> } | null>(null);
   const deniedPermission = useRef<Scope>(null);
   const lastObservation = useRef<{ scope: Scope; snapshot: CoachSnapshot | null } | null>(null);
   const [state, setState] = useState<State>(empty);
@@ -87,20 +91,22 @@ export function useCoachSnapshot() {
     });
   }, [scope, owns]);
 
-  const refresh = useCallback((): Promise<string | null> => {
-    if (!scope || scopeRef.current !== scope || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== scope.token) return Promise.resolve(null);
+  const capture = useCallback(() => {
+    if (!scope || scopeRef.current !== scope || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== scope.token) return null;
     const pending = captureFlight.current;
-    if (pending?.scope === scope && !pending.controller.signal.aborted) return pending.promise;
+    if (pending?.scope === scope && !pending.controller.signal.aborted) return pending;
     operation.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
     captureOperation.current = controller;
     setState(previous => ({ ...(previous.scope === scope ? previous : empty), scope, loading: false, refreshing: true, error: null }));
-    const promise = Promise.resolve().then(async () => {
+    const result = Promise.resolve().then(async () => {
+      let measured = false;
       try {
         if (!owns(controller)) return null;
-        if (deniedPermission.current === scope) throw new Error(permissionMessage);
+        if (deniedPermission.current === scope) throw new Error(permissionMessage());
         const fix = await freshPosition(controller.signal);
+        measured = true;
         if (!owns(controller)) return null;
         const snapshot = await read(controller, { captureId: crypto.randomUUID(), lat: fix.lat, lng: fix.lng,
           accuracy: fix.accuracy, gps_timestamp: fix.timestamp, permission: 'granted' });
@@ -111,18 +117,29 @@ export function useCoachSnapshot() {
         setState({ ...empty, scope, snapshot: adopted });
         return adopted.snapshot_id;
       } catch (error) {
-        if (owns(controller)) setState(previous => ({ ...(previous.scope === scope ? previous : empty), scope,
-          loading: false, refreshing: false, error: error instanceof Error ? error.message : 'Coach context could not be refreshed.' }));
-        return null;
+        if (!owns(controller)) return null;
+        const message = error instanceof Error ? error.message : 'Coach context could not be refreshed.';
+        setState(previous => ({ ...(previous.scope === scope ? previous : empty), scope,
+          loading: false, refreshing: false, error: message }));
+        // Only device messages produced by freshPosition may enter the conversation.
+        // Keep server details and network errors out of chat, voice and model history.
+        return {
+          reason: measured ? 'GPS worked, but Coach could not confirm the update. Retry in Coach.' : message,
+          hasPrevious: lastObservation.current?.scope === scope && !!lastObservation.current.snapshot,
+        };
       } finally {
         if (operation.current === controller) operation.current = null;
         if (captureOperation.current === controller) captureOperation.current = null;
         if (captureFlight.current?.controller === controller) captureFlight.current = null;
       }
     });
-    captureFlight.current = { scope, controller, promise };
-    return promise;
+    const promise = result.then(value => typeof value === 'string' ? value : null);
+    captureFlight.current = { scope, controller, promise, result };
+    return captureFlight.current;
   }, [scope, owns, read]);
+
+  const refresh = useCallback(() => capture()?.promise ?? Promise.resolve(null), [capture]);
+  const refreshForReply = useCallback(() => capture()?.result ?? Promise.resolve(null), [capture]);
 
   // Activation restores historical context, then refreshes once. Concurrent
   // explicit/model requests join that capture; foreground never requests GPS.
@@ -135,7 +152,7 @@ export function useCoachSnapshot() {
     void read(controller).then(snapshot => {
       if (owns(controller)) {
         lastObservation.current = { scope, snapshot };
-        setState({ ...empty, scope, snapshot, error: deniedPermission.current === scope ? permissionMessage : null });
+        setState({ ...empty, scope, snapshot, error: deniedPermission.current === scope ? permissionMessage() : null });
       }
     }).catch(error => {
       if (owns(controller)) setState({ ...empty, scope, error: error instanceof Error ? error.message : 'Saved Coach context could not be read.' });
@@ -160,7 +177,7 @@ export function useCoachSnapshot() {
         if (operation.current === captureOperation.current) operation.current = null;
         captureOperation.current = null;
         captureFlight.current = null;
-        setState(previous => ({ ...(previous.scope === scope ? previous : empty), scope, refreshing: false, error: permissionMessage }));
+        setState(previous => ({ ...(previous.scope === scope ? previous : empty), scope, refreshing: false, error: permissionMessage() }));
       } else if (deniedPermission.current === scope) deniedPermission.current = null;
     };
     void navigator.permissions.query({ name: 'geolocation' }).then(value => {
@@ -173,5 +190,5 @@ export function useCoachSnapshot() {
   }, [scope]);
 
   return { snapshot: current.snapshot, loading: current.loading, refreshing: current.refreshing,
-    error: current.error, canRefresh: !!scope, refresh };
+    error: current.error, canRefresh: !!scope, refresh, refreshForReply };
 }

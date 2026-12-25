@@ -3,7 +3,7 @@
 API endpoint navigation organized by domain. Route mounts and handlers are the
 source of truth; sections have different verification dates.
 
-**Last Updated:** 2026-09-29
+Session, Strategy and Coach routes reviewed December 25, 2026. See the [driver session rules](architecture/DRIVER_SESSION_RULES.md).
 
 > The broad inventory was assembled on 2026-08-17. The 2026-09-29 pass refreshed
 > Analyzer contracts and consolidated the small uppercase API reference: health
@@ -75,31 +75,20 @@ it is not an independent start trigger. See
 
 | Method | Path | Handler | Purpose |
 |--------|------|---------|---------|
-| POST | `/api/blocks-fast` | `blocks-fast.js` | **Main entry** — trigger Briefing → Strategy → Blocks pipeline |
+| GET | `/api/main-runs/setup` | `main-runs.js` | Read current session, source, Briefing readiness, preferences and prior run |
+| POST | `/api/main-runs/continue` | `main-runs.js` | Admit the first eligible Strategy or a manual refresh using a verified source and an idempotent request ID |
+| POST | `/api/blocks-fast` | `blocks-fast.js` | Start generation for the admitted run and snapshot |
 | GET | `/api/blocks-fast` | `blocks-fast.js` | Get blocks for snapshot |
 | GET | `/api/blocks/strategy/:snapshotId` | `content-blocks.js` | Get strategy with timing metadata |
 | GET | `/api/strategy/:snapshotId` | `strategy.js` | Get strategy status |
 | GET | `/events/strategy` (also `/events/briefing`, `/events/blocks`, `/events/phase`, `/events/offers`) | `strategy-events.js` | SSE for progress updates |
 
-### Pipeline Flow
-```
-POST /api/blocks-fast
-    ↓
-Phase 1: Briefing — parallel fetch (weather, traffic, events,
-         news, schools, airport) → briefings table
-    ↓
-Phase 2: Immediate Strategy — STRATEGY_TACTICAL via
-         server/lib/ai/providers/consolidator.js (runImmediateStrategy) → strategies.strategy_for_now
-    ↓
-Phase 3: Smart Blocks — VENUE_SCORER + Google Places +
-         Google Routes → rankings, ranking_candidates
-         → pg_notify('blocks_ready')
-    ↓
-Response: { strategy_for_now, blocks }
-```
+### Pipeline flow
 
-
----
+1. Read setup. If the session needs its first capture, save GPS through `POST /api/location/snapshot`.
+2. Prepare all seven sections through `POST /api/location/news-briefing`. Confirm saved readiness through setup.
+3. Admit the eligible source once, then dispatch `POST /api/blocks-fast` with the admitted snapshot and run IDs.
+4. Read status and saved advice through `GET /api/blocks/strategy/:snapshotId`. A venue failure can include verified, dated advice under `savedStrategyForNow` with `error: strategy_failed`, `failedStep: venues` and `strategyFresh: false`.
 
 ## Briefing Endpoints
 
@@ -135,6 +124,7 @@ Source for note deletion and conversation/context routes:
 
 | Method | Path | Handler | Purpose |
 |--------|------|---------|---------|
+| GET/POST | `/api/coach/snapshot` | `rideshare-coach/index.js` | Read or refresh only Coach’s observation for this session |
 | GET | `/api/coach/schema`, `/schema/tables`, `/schema/prompt` | `rideshare-coach/schema.js` | Schema awareness for the Coach |
 | POST | `/api/coach/validate`, `/validate/batch`; GET `/validate/schemas` | `rideshare-coach/validate.js` | Action-tag validation |
 | GET/POST/PUT/DELETE | `/api/coach/notes` (+ `/:id`, `/:id/pin`, `/:id/restore`, `/stats/summary`) | `rideshare-coach/notes.js` | User notes CRUD |

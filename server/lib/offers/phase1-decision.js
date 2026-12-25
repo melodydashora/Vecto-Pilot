@@ -2,7 +2,7 @@
 // authority are server-owned. Every modality uses this same adjudication path.
 import { canonicalOfferProduct, offerServiceForProduct } from '../../../shared/driver-services.js';
 import { checkSanity, classifyTier, deriveEffectiveMetrics, evaluateDeterministic } from './rules-engine.js';
-import { detectPlatform } from './parse-offer-text.js';
+import { detectPlatform, pickupWaitFields } from './parse-offer-text.js';
 
 const DECISIONS = new Set(['ACCEPT', 'REJECT', 'NO DATA']);
 const NUMBERS = ['price', 'total_miles', 'total_minutes', 'pickup_miles', 'pickup_minutes',
@@ -25,9 +25,13 @@ export function normalizePhase1Model(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !DECISIONS.has(value.decision)) return null;
   const normalized = {};
   for (const key of NUMBERS) normalized[key] = offerNumber(value[key] ?? (key === 'rating' ? value.rider_rating : null));
+  Object.assign(normalized, pickupWaitFields(value.pickup_wait_minutes));
+  if ([value.ride_minutes, value.pickup_minutes].some(v => typeof v === 'string' && v.trim().startsWith('<'))) {
+    normalized.duration_unknown = true;
+  }
   normalized.rating = normalized.rating > 0 && normalized.rating <= 5 ? normalized.rating : null;
-  normalized.product_type = typeof (value.product_type ?? value.product) === 'string'
-    ? (value.product_type ?? value.product).trim() : null;
+  normalized.product_type = [value.product_type, value.product]
+    .find(label => typeof label === 'string' && label.trim())?.trim() ?? null;
   normalized.platform = normalizeOfferPlatform(value.platform);
   normalized.decision = value.decision;
   normalized.reason = typeof (value.reason ?? value.reasoning) === 'string' ? (value.reason ?? value.reasoning) : '';
@@ -43,7 +47,7 @@ export function normalizePhase1Model(value) {
  * Complete OCR legs can correct model aggregate arithmetic, but conflicting
  * primitive extractions are recorded for manual adjudication. A partial OCR
  * "total" is just the one observed leg and must never be promoted to a full trip.
- * Persisted per_mile/per_minute always describe pickup + trip, regardless of the
+ * Persisted rates include pickup + trip and the displayed rider wait, regardless of the
  * configured decision basis; decision_* fields below describe that separate basis.
  */
 export function mergePhase1Extraction(preParsed, model) {
@@ -72,6 +76,21 @@ export function mergePhase1Extraction(preParsed, model) {
   const modelProduct = canonicalOfferProduct(model?.product_type);
   const textService = offerServiceForProduct(textProduct);
   const modelService = offerServiceForProduct(modelProduct);
+  const delivery = offerServiceForProduct(raw.product_type) === 'delivery';
+  if (!delivery) {
+    const parsed = pickupWaitFields(preParsed?.pickup_wait_minutes);
+    const ocr = parsed.pickup_wait_minutes;
+    const wait = pickupWaitFields(model?.pickup_wait_minutes);
+    const extracted = wait.pickup_wait_minutes;
+    if (ocr != null && extracted != null && ocr !== extracted) {
+      raw.extraction_conflicts.push({ field: 'pickup_wait_minutes', ocr, model: extracted });
+    }
+    raw.pickup_wait_minutes = ocr ?? extracted;
+    if (preParsed?.duration_unknown || model?.duration_unknown || parsed.pickup_wait_invalid || wait.pickup_wait_invalid
+      || model?.pickup_wait_invalid || preParsed?.pickup_wait_invalid) raw.duration_unknown = true;
+  } else {
+    raw.pickup_wait_minutes = null;
+  }
   const shared = product => product === 'Share' || product === 'Lyft Shared';
   raw.product_conflict = Boolean(textService && modelService
     && (textService !== modelService || shared(textProduct) !== shared(modelProduct)));
@@ -81,8 +100,16 @@ export function mergePhase1Extraction(preParsed, model) {
       raw[key] = offerNumber(preParsed[key]);
     }
   }
-  if (raw.pickup_miles != null && raw.ride_miles != null) raw.total_miles = round2(raw.pickup_miles + raw.ride_miles);
-  if (raw.pickup_minutes != null && raw.ride_minutes != null) raw.total_minutes = raw.pickup_minutes + raw.ride_minutes;
+  if (!delivery) {
+    if (raw.pickup_miles != null && raw.ride_miles != null) raw.total_miles = round2(raw.pickup_miles + raw.ride_miles);
+    if (raw.pickup_minutes != null && raw.ride_minutes != null) {
+      raw.total_minutes = raw.pickup_minutes + raw.ride_minutes + (raw.pickup_wait_minutes ?? 0);
+    } else if (raw.pickup_wait_minutes > 0) {
+      // A model aggregate alone cannot show whether it already includes this wait.
+      raw.duration_unknown = true;
+    }
+    if (raw.duration_unknown || raw.ride_minutes === 0 || raw.ride_miles === 0) raw.total_minutes = null;
+  }
   raw.per_mile = raw.price > 0 && raw.total_miles > 0 ? round2(raw.price / raw.total_miles) : null;
   raw.per_minute = raw.price > 0 && raw.total_minutes > 0 ? round2(raw.price / raw.total_minutes) : null;
   return raw;
@@ -119,6 +146,9 @@ export function adjudicatePhase1({ preParsed = null, model = null, ruleset, sele
     implausible: true, implausible_problems: sane.problems };
   if (tier === 'delivery' && ruleset.delivery?.enabled === false) {
     return { ...noData(raw, 'delivery_off'), tier, reason: 'delivery off' };
+  }
+  if (tier !== 'delivery' && (raw.duration_unknown || raw.ride_minutes === 0 || raw.ride_miles === 0)) {
+    return { ...noData(raw, 'incomplete_ride'), tier };
   }
   if (model?.decision === 'NO DATA') return { ...noData(raw), tier };
   if (model?.decision === 'ACCEPT' && model.judgment_reject) return { ...noData(raw, 'judgment_conflict'), tier };

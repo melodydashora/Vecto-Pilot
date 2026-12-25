@@ -51,6 +51,34 @@ migrations. This change does not reseed, rewrite or repair existing application
 reference data automatically. A prior completed initialization with empty reference
 tables therefore needs a separately reviewed repair.
 
+## Existing Briefing follow-up queue during publish
+
+On December 25, 2026 the gateway exited before opening its HTTP listener.
+PostgreSQL reported that `briefing_event_followups` already existed when the
+runner reached `20261125_briefing_event_followups.sql`. Its filename was absent
+from the runner's recorded set. The log does not establish how the table was
+created. The workspace database already had the matching receipt.
+
+The [runner](../../server/db/run-migrations.js) handles this specific unrecorded
+file under its existing advisory lock. The [recovery check](../../server/db/briefing-followups-migration.js)
+requires the reviewed SHA256 of the original schema-only SQL. A missing table
+uses the original SQL unchanged. For an existing table, the runner checks the
+columns, defaults, nullability, keys, state check and partial due index. Key
+names can differ. It adds missing constraints or the missing index only when
+the existing columns and data support them. The queue and ledger entry commit
+together. A conflicting definition, invalid row or failed ledger write rolls
+back the transaction and stops startup. Never drop the queue or insert a
+receipt by hand to silence this error.
+
+The [regression suite](../../tests/db/briefing-followups-migration.test.js)
+exercises the original duplicate-relation error, preservation of queued work,
+rollback and restart. An isolated PostgreSQL 16.16 rehearsal also ran three
+concurrent migration runners. Only one applied the pending migrations. A clean
+publish build running against a disposable fixture returned HTTP 200 on
+`/`, `/ready` and `/healthz` on both the first start and restart. A separate
+PostgreSQL 17.5 in-memory rehearsal covered the full baseline and all 57 files.
+These checks did not read or modify production.
+
 ## Ambiguous or incomplete history
 
 An executed baseline (`baseline=false`) with missing covered ledger rows now stops

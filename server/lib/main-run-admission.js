@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, lte, ne, sql } from 'drizzle-orm';
 import { db } from '../db/drizzle.js';
-import { users, driver_profiles, driver_vehicles, offer_rulesets, main_run_admissions, snapshots, briefings } from '../../shared/schema.js';
+import { users, driver_profiles, driver_vehicles, offer_rulesets, main_run_admissions, snapshots, briefings, triad_jobs } from '../../shared/schema.js';
 import { DRIVER_SERVICES } from '../../shared/driver-services.js';
 import { driverProfileResponse } from './driver-profile-response.js';
 import { migrateRuleset } from './offers/rules-engine.js';
 import { validateRuleset } from './offers/ruleset-schema.js';
 import { hashRuleset } from './offers/ruleset-hash.js';
+import { initialRulesetFromProfile } from './offers/profile-ruleset.js';
 import { sessionIsLive } from './auth/session-policy.js';
-import { getSnapshotReadiness, assertSnapshotReady } from './location/snapshot-readiness.js';
+import { getSnapshotReadiness, assertSnapshotReady, SNAPSHOT_OBSERVATION_MAX_AGE_MS } from './location/snapshot-readiness.js';
 import { getBriefingReadiness, BRIEFING_FIELDS } from './briefing/briefing-readiness.js';
 import { getLocalIso } from '../../shared/dayparts.js';
 import { validSnapshotDate, validSnapshotTimezone } from '../util/validate-snapshot.js';
@@ -58,7 +59,14 @@ export async function readCanonicalDriverSettings(tx, userId) {
     eq(driver_vehicles.driver_profile_id, profile.id), eq(driver_vehicles.is_primary, true),
     eq(driver_vehicles.is_active, true),
   )).limit(2) : [];
-  const [rules] = await tx.select().from(offer_rulesets).where(eq(offer_rulesets.user_id, userId)).limit(1);
+  const [savedRules] = await tx.select().from(offer_rulesets).where(eq(offer_rulesets.user_id, userId)).limit(1);
+  let rules = savedRules;
+  if (!savedRules && profile) {
+    const { config } = initialRulesetFromProfile(profile);
+    // MAIN receipts require a positive version. The source distinguishes these
+    // effective defaults from version 1 of an explicitly saved ruleset.
+    rules = { config, version: 1, config_hash: hashRuleset(config), source: 'profile_defaults' };
+  }
   const missingFields = [];
   if (!profile) missingFields.push('profile');
   else {
@@ -114,7 +122,7 @@ export function pinMainRunConfiguration({ profile, vehicle, rules, config }) {
   return {
     profile: Object.fromEntries(profileFields.map(key => [key, profile[key] ?? null])),
     vehicle: Object.fromEntries(['id', 'year', 'make', 'model', 'seatbelts'].map(key => [key, vehicle[key]])),
-    rules: { config, version: rules.version, hash: rules.config_hash },
+    rules: { config, version: rules.version, hash: rules.config_hash, ...(rules.source && { source: rules.source }) },
   };
 }
 
@@ -122,7 +130,7 @@ export function mainRunResponse(admission) {
   return {
     runId: admission.run_id, sessionId: admission.session_id,
     settingsRevision: admission.settings_revision, rulesVersion: admission.rules_version,
-    rulesHash: admission.rules_hash, snapshotId: admission.snapshot_id,
+    rulesHash: admission.rules_hash, rulesSource: admission.configuration?.rules?.source ?? 'saved', snapshotId: admission.snapshot_id,
     status: admission.status, configuration: admission.configuration,
     errorCode: admission.error_code ?? null,
     sourceSnapshotId: admission.configuration?.context_source?.snapshot_id ?? null,
@@ -140,7 +148,7 @@ export function snapshotSourceId(snapshot) {
 
 function publicCurrentSnapshot(snapshot, briefing) {
   const readiness = getSnapshotReadiness(snapshot, snapshot.snapshot_id);
-  const briefingReadiness = getBriefingReadiness(briefing, snapshot.snapshot_id);
+  const briefingReadiness = preparedBriefingReadiness(snapshot, briefing);
   const observedAt = Date.parse(snapshot.permissions?.observed_at);
   const accuracy = snapshot.permissions?.accuracy_m;
   return {
@@ -156,8 +164,22 @@ function publicCurrentSnapshot(snapshot, briefing) {
       ? getLocalIso(new Date(snapshot.created_at), snapshot.timezone) : null,
     missingFields: readiness.missingFields,
     sourceSnapshotId: snapshotSourceId(snapshot), briefingReady: briefingReadiness.ready,
+    sourceExpired: sourceObservationsExpired(snapshot),
     briefingFailed: briefingReadiness.failed, briefingStatus: briefing?.status ?? null,
   };
+}
+
+function sourceObservationsExpired(snapshot, now = Date.now()) {
+  return Object.entries(SNAPSHOT_OBSERVATION_MAX_AGE_MS).some(([field, maxAge]) => {
+    const observed = Date.parse(snapshot[field]?.source?.observed_at);
+    return !Number.isFinite(observed) || now - observed > maxAge;
+  });
+}
+
+function preparedBriefingReadiness(snapshot, briefing) {
+  const state = getBriefingReadiness(briefing, snapshot.snapshot_id);
+  return { ...state, ready: state.ready && UUID.test(briefing.generation_token ?? '') &&
+    new Date(briefing.generated_at).getTime() >= new Date(snapshot.created_at).getTime() };
 }
 
 export async function getMainRunSetup(auth) {
@@ -198,8 +220,18 @@ export async function getMainRunSetup(auth) {
     }
     const [currentBriefing] = currentSnapshot ? await tx.select().from(briefings)
       .where(eq(briefings.snapshot_id, currentSnapshot.snapshot_id)).limit(1) : [];
+    // A tab may disappear between admission commit and downstream dispatch.
+    // Only resume the current pinned source if its durable job was never claimed.
+    let needsStrategyDispatch = false;
+    if (currentRun?.status === 'running' && currentRun.snapshot_id === activeSnapshot?.snapshot_id &&
+        currentRun.configuration?.context_source?.snapshot_id === snapshotSourceId(activeSnapshot)) {
+      const [job] = await tx.select({ snapshotId: triad_jobs.snapshot_id }).from(triad_jobs)
+        .where(and(eq(triad_jobs.snapshot_id, currentRun.snapshot_id), eq(triad_jobs.kind, 'triad'))).limit(1);
+      needsStrategyDispatch = !job;
+    }
     return {
       ...publicState, rulesVersion: state.rules?.version ?? null, rulesHash: state.rules?.config_hash ?? null,
+      rulesSource: state.rules?.source ?? (state.rules ? 'saved' : null),
       rules: state.config, ready: state.missingFields.length === 0, missingFields: state.missingFields,
       currentRun: currentRun ? mainRunResponse(currentRun) : null,
       previousRun: previous ? mainRunResponse(previous.admission) : null,
@@ -208,6 +240,7 @@ export async function getMainRunSetup(auth) {
       // A claimed or unavailable context needs an explicit retry. Its absence
       // is not permission for a remounted client to restart GPS automatically.
       currentContextPending,
+      needsStrategyDispatch,
     };
   });
 }
@@ -250,8 +283,9 @@ export async function continueMainRun(auth, body) {
       fail(409, 'settings_conflict', 'Saved settings changed. Review the current setup before continuing.',
         { settingsRevision: state.profile.settings_revision, rulesVersion: state.rules.version, rulesHash: state.rules.config_hash });
     }
-    // Preparing GPS/Briefing does not grant permission for Strategy. Only this
-    // explicit intent pins current settings and consumes verified context.
+    if (body.expectedRulesSource && body.expectedRulesSource !== (state.rules.source ?? 'saved')) {
+      fail(409, 'settings_conflict', 'The source of your effective rules changed. Reload saved setup.');
+    }
     const prepared = body.expectedSnapshotId
       ? await prepareStrategyContext(tx, auth, session, body.expectedSnapshotId) : null;
     const configuration = pinMainRunConfiguration(state);
@@ -291,10 +325,10 @@ async function prepareStrategyContext(tx, auth, session, expectedSnapshotId) {
   if (!source) fail(409, 'context_required', 'The original location context is unavailable. Refresh location.');
   try { assertSnapshotReady(source, sourceId); }
   catch (error) { fail(409, 'snapshot_incomplete', error.message); }
+  if (sourceObservationsExpired(source)) fail(409, 'context_expired', 'Saved conditions have expired. Refresh location for a current Briefing.');
   const [briefing] = await tx.select().from(briefings).where(eq(briefings.snapshot_id, sourceId)).for('update').limit(1);
-  const readiness = getBriefingReadiness(briefing, sourceId);
-  if (!readiness.ready || !UUID.test(briefing?.generation_token ?? '') ||
-      new Date(briefing.generated_at).getTime() < new Date(source.created_at).getTime()) {
+  const readiness = preparedBriefingReadiness(source, briefing);
+  if (!readiness.ready) {
     fail(409, readiness.failed ? 'briefing_failed' : 'briefing_pending',
       readiness.failed ? 'Briefing could not complete. Refresh location before Strategy.' : 'Briefing is still preparing. Continue when it is ready.');
   }
@@ -319,7 +353,7 @@ async function readCurrentAdmission(tx, runId) {
   const result = await tx.execute(sql`
     SELECT a.*, u.session_id AS active_session_id, u.current_main_run_id,
       u.session_start_at, u.last_active_at,
-      p.settings_revision AS current_settings_revision,
+      p.settings_revision AS current_settings_revision, p.pref_shared, p.max_deadhead_mi,
       r.version AS current_rules_version, r.config_hash AS current_rules_hash
     FROM main_run_admissions a JOIN users u ON u.user_id = a.user_id
     JOIN driver_profiles p ON p.user_id = a.user_id
@@ -328,9 +362,11 @@ async function readCurrentAdmission(tx, runId) {
   `);
   const row = result.rows?.[0];
   if (!row) fail(409, 'main_run_required', 'Continue with saved preferences before starting a fresh run.');
+  const currentRulesMatch = row.configuration?.rules?.source === 'profile_defaults'
+    ? row.current_rules_version == null && row.rules_version === 1 && row.rules_hash === hashRuleset(initialRulesetFromProfile(row).config)
+    : row.rules_version === row.current_rules_version && row.rules_hash === row.current_rules_hash;
   if (!sessionIsLive(row) || row.session_id !== row.active_session_id || row.current_main_run_id !== row.run_id ||
-      row.settings_revision !== row.current_settings_revision || row.rules_version !== row.current_rules_version ||
-      row.rules_hash !== row.current_rules_hash || row.status === 'failed') {
+      row.settings_revision !== row.current_settings_revision || !currentRulesMatch || row.status === 'failed') {
     fail(409, 'main_run_superseded', 'This run is no longer current. Review saved setup and Continue again.');
   }
   return row;

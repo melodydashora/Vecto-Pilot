@@ -38,7 +38,6 @@ export function BriefingStatusNotice({ snapshotId, isGathering, error, updatesUn
           <div className="min-w-0">
             <h2 className="font-semibold">{title}</h2>
             <p className="mt-1 break-words text-sm">{description}</p>
-            <p className="mt-2 text-sm">Strategy requires complete intelligence.</p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">

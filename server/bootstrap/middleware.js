@@ -4,6 +4,7 @@
 import cors from 'cors';
 import helmet from 'helmet';
 import express from 'express';
+import { mountStripeBilling } from '../api/billing/stripe.js';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
@@ -18,7 +19,7 @@ const blockedOriginSeen = new Set();
  * Configure security and parsing middleware
  * @param {Express} app - Express app
  */
-export async function configureMiddleware(app) {
+export async function configureMiddleware(app, { billing } = {}) {
   // Bot blocker - FIRST, before any other processing
   try {
     const botBlockerPath = path.join(rootDir, 'server/middleware/bot-blocker.js');
@@ -159,7 +160,10 @@ export async function configureMiddleware(app) {
     // These three .com domains were CORS-blocked on /assets/* requests, breaking the
     // white-label sites. The 4th published domain, vecto-pilot-melodydashora.replit.app,
     // is already covered by the .replit.app rule above.
-    if (/^https?:\/\/(www\.)?(vectopilot|vectocopilot|engelpilot)\.com$/.test(origin)) return true;
+    // 2026-12-02: Removed engelpilot and vectocopilot at Melody's direction — the
+    // app serves on vectopilot.com only (engelpilot.com was a dead Cloudflare
+    // domain that CLIENT_URL pointed Google OAuth at, breaking Google sign-in).
+    if (/^https?:\/\/(www\.)?vectopilot\.com$/.test(origin)) return true;
     return false;
   };
 
@@ -221,6 +225,7 @@ export async function configureMiddleware(app) {
   }
 
   // JSON body parsing for API and agent routes
+  mountStripeBilling(app, billing);
   // Route-specific limits MUST come BEFORE the general /api rule — Express matches first matching middleware
   // 2026-02-17: /api/chat needs larger limit for base64 image attachments (vision/OCR)
   app.use('/api/chat', express.json({ limit: '10mb' }));

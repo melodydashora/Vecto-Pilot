@@ -40,7 +40,7 @@ const ZONE_CONFIG: Record<ZoneSubtype, {
     bgColor: 'bg-emerald-50',
     textColor: 'text-emerald-700',
     borderColor: 'border-emerald-200',
-    badgeColor: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+    badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
     description: 'High-demand, profitable areas'
   },
   danger_zone: {
@@ -80,7 +80,7 @@ const ZONE_CONFIG: Record<ZoneSubtype, {
     bgColor: 'bg-amber-50',
     textColor: 'text-amber-700',
     borderColor: 'border-amber-200',
-    badgeColor: 'bg-amber-100 text-amber-700 border-amber-200',
+    badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
     description: 'Areas requiring awareness'
   }
 };
@@ -123,14 +123,14 @@ function ZoneCard({ zone }: { zone: IntelligenceItem }) {
           {zone.neighborhoods && zone.neighborhoods.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-2">
               {zone.neighborhoods.map((n, i) => (
-                <span key={i} className="text-xs bg-white/50 px-2 py-1 rounded-full border border-gray-200">
+                <span key={i} className="text-xs bg-white/50 text-slate-700 px-2 py-1 rounded-full border border-gray-200">
                   {n}
                 </span>
               ))}
             </div>
           )}
 
-          <div className="flex items-center gap-4 mt-3 pt-3 border-t border-gray-200/50 text-xs text-gray-500">
+          <div className="flex items-center gap-4 mt-3 pt-3 border-t border-gray-200/50 text-xs text-slate-600">
             <span className="flex items-center gap-1">
               Priority: <strong className={config.textColor}>{zone.priority}%</strong>
             </span>
@@ -155,7 +155,7 @@ export function ZoneCards({ zones, title = 'Market Zones', showEmpty = false }: 
       {title && (
         <div className="flex items-center gap-2">
           <MapPin className="w-5 h-5 text-amber-600" />
-          <h3 className="text-lg font-bold text-gray-900">{title}</h3>
+          <h3 className="text-lg font-bold text-foreground">{title}</h3>
           <Badge variant="secondary" className="ml-2">
             {zones.length} zones
           </Badge>
@@ -163,7 +163,7 @@ export function ZoneCards({ zones, title = 'Market Zones', showEmpty = false }: 
       )}
 
       {zones.length === 0 ? (
-        <div className="text-center py-8 text-gray-500">
+        <div className="text-center py-8 text-slate-600 dark:text-slate-300">
           <MapPin className="w-8 h-8 mx-auto mb-2 text-gray-300" />
           <p>No zone intelligence available for this market yet.</p>
         </div>
@@ -213,7 +213,7 @@ export function UniversalZoneLogic() {
       emoji: '🏡',
       examples: 'Frisco, Santa Monica, Greenwich, Naperville',
       bestTime: '4:00 AM - 8:00 AM',
-      bestTimeColor: 'text-emerald-600',
+      bestTimeColor: 'text-emerald-700',
       goal: 'Catch the "Unicorn" airport run (45+ mins).',
       rule: 'Do not drive here mid-day or evening. You will wait 20 mins for a $5 grocery store run. If you end up here after 9am, set a Destination Filter back to the Core immediately.',
     },
@@ -244,7 +244,7 @@ export function UniversalZoneLogic() {
       emoji: '🏜️',
       examples: 'Rural areas, exurbs, low density',
       bestTime: 'NEVER.',
-      bestTimeColor: 'text-rose-600',
+      bestTimeColor: 'text-rose-700',
       goal: 'Escape.',
       rule: 'If a ride takes you here, you must factor in the "Deadhead" return. Do not accept a 45 min ride to a rural town unless it pays 2.0x surge, because you will drive 45 mins back for free.',
     },
@@ -256,10 +256,10 @@ export function UniversalZoneLogic() {
     <Card className="shadow-lg border-gray-200">
       <CardHeader className="border-b border-gray-100">
         <CardTitle className="text-lg flex items-center gap-2">
-          <MapPin className="w-5 h-5 text-gray-600" />
+          <MapPin className="w-5 h-5 text-slate-600 dark:text-slate-300" />
           Universal Zone Logic
         </CardTitle>
-        <p className="text-sm text-gray-500">Every market has these four zones. Identify them in your city to master positioning.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-300">Every market has these four zones. Identify them in your city to master positioning.</p>
       </CardHeader>
       <CardContent className="p-6">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
@@ -267,7 +267,7 @@ export function UniversalZoneLogic() {
             <div
               key={zone.id}
               onClick={() => setSelectedZone(zone.id === selectedZone ? null : zone.id)}
-              className={`cursor-pointer bg-white border rounded-xl p-4 transition-all duration-200 hover:shadow-md group ${
+              className={`cursor-pointer bg-white text-slate-900 border rounded-xl p-4 transition-all duration-200 hover:shadow-md group ${
                 selectedZone === zone.id ? 'ring-2 ring-gray-900' : 'border-gray-200'
               }`}
             >
@@ -275,12 +275,12 @@ export function UniversalZoneLogic() {
                 {zone.emoji}
               </span>
               <h4 className="font-bold text-gray-900 text-sm">{zone.title}</h4>
-              <p className="text-xs text-gray-500 mt-1">{zone.examples}</p>
+              <p className="text-xs text-slate-600 mt-1">{zone.examples}</p>
             </div>
           ))}
         </div>
 
-        <div className="bg-gray-50 border border-gray-200 rounded-xl p-5">
+        <div className="bg-gray-50 text-slate-900 border border-gray-200 rounded-xl p-5">
           {selected ? (
             <div className="animate-in slide-in-from-top-2 duration-200">
               <div className="flex items-start gap-4">
@@ -296,7 +296,7 @@ export function UniversalZoneLogic() {
                   <p className="text-sm text-gray-700 mt-2">
                     <strong>Rule:</strong>{' '}
                     {selected.warning ? (
-                      <span className="text-rose-600 font-semibold">{selected.rule}</span>
+                      <span className="text-rose-700 font-semibold">{selected.rule}</span>
                     ) : (
                       selected.rule
                     )}
@@ -305,7 +305,7 @@ export function UniversalZoneLogic() {
               </div>
             </div>
           ) : (
-            <div className="text-center py-4 text-gray-400">
+            <div className="text-center py-4 text-slate-600">
               <span className="text-2xl block mb-2">ℹ️</span>
               Click on a zone type above to learn the universal rules for that environment.
             </div>

@@ -32,17 +32,19 @@ await db.insert(rankings).values({
 - **Ephemeral**: on logout or inactivity (60 min TTL) the `users` row is KEPT and its `session_id` is set NULL (2026-01-06: DELETE was blocked by RESTRICT FKs from driver_profiles/auth_credentials). Do not store permanent settings here.
 - **No Location Data**: All location data goes to the `snapshots` table.
 - **Sliding Window**: `last_active_at` updates on every request.
-- **One live session per user**: A verified login from another browser/device returns `session_already_active` and the current `activeSessionId`. An explicit replacement rechecks credentials and matches `replaceSessionId` against the locked owner row before rotating the session and clearing current snapshot/MAIN pointers together. A stale target cannot replace a newer session. Same-session app switching retains the 60-minute inactivity window and two-hour hard limit. See [authentication](../architecture/AUTH.md).
+- **One live session per user**. A new verified password or Google sign-in replaces the prior session without confirmation. Under the owner lock, rotate the session ID, reset both clocks and clear the current snapshot and MAIN pointers together. The last sign-in to commit wins. Reject stale `replaceSessionId` targets from older clients. A return to the same session retains the 60-minute inactivity window and two-hour hard limit. See [authentication](../architecture/AUTH.md).
 - **Lazy Cleanup**: expired sessions are cleared (session_id → NULL) on the next `requireAuth` check; see server/middleware/auth.js.
 
 Interrupted-login receipts live in `auth_login_attempts`, created by
 `20261005_login_recovery.sql`. Only proof digests are stored. Finalization,
 recovery and cancellation lock the attempt before credentials/the user. A
-completed receipt can recover only its original live session; it never changes
-session clocks or MAIN pointers. Cancellation tombstones must not be deleted
-without a reviewed retention protocol: a delayed original request could otherwise
-claim that proof again. The ten-minute `expires_at` bounds unfinished work, not a
-completed session's lifetime or an automatic row-deletion schedule.
+completed receipt can recover only its original live session without changing
+clocks or MAIN pointers. Recovery with `endIfMissing: true` may atomically
+insert a cancellation record only for an unclaimed proof. Preserve existing
+claims. Do not delete cancellation records without a reviewed retention
+protocol because delayed requests could then create a session. The ten-minute
+`expires_at` bounds unfinished work. It does not set the lifetime of a
+completed session or a row-deletion schedule.
 
 **Key Fields:**
 - `current_snapshot_id`: Links to the user's ONE active snapshot.

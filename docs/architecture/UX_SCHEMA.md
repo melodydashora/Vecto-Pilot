@@ -1,7 +1,7 @@
 # UX_SCHEMA.md — UI/UX Component Architecture
 
 > **Canonical reference** for React component hierarchy, routing, shared components, design system, layout, and interaction patterns.
-> Last updated: 2026-04-10
+> The signed-in layout follows the [driver session rules](DRIVER_SESSION_RULES.md), updated December 25, 2026.
 
 ## Supersedes
 - `docs/architecture/client-structure.md` — Client-side structure overview (expanded here)
@@ -74,8 +74,9 @@ All wrapped in `CoPilotLayout` — require auth.
 | `/co-pilot/strategy` | StrategyPage | Strategy (default) |
 | `/co-pilot/bars` | VenueManagerPage | Lounges & Bars |
 | `/co-pilot/briefing` | BriefingPage | Briefing |
-| `/co-pilot/map` | MapPage | Map |
-| `/co-pilot/intel` | IntelPage | Intel |
+| `/co-pilot/coach` | CoachPage | Coach |
+| `/co-pilot/offer-analyzer` | OfferAnalyzerPage | Offer Analyzer (menu) |
+| `/co-pilot/intel` | IntelPage | Separate route |
 | `/co-pilot/translate` | — (redirects to `/co-pilot/coach`) | Translate — browser Translator retired 2026-09-13; Siri hook `/api/hooks/translate` remains |
 | `/co-pilot/concierge` | ConciergePage | Concierge |
 | `/co-pilot/settings` | SettingsPage | (hamburger) |
@@ -94,42 +95,21 @@ All wrapped in `CoPilotLayout` — require auth.
 
 **File:** `client/src/components/co-pilot/BottomTabNavigation.tsx`
 
-7 tabs, fixed bottom, color-coded:
+Five fixed tabs share one active treatment, a visible keyboard focus indicator and a safe area for the bottom of the screen.
 
-| Tab | Icon | Color | Path |
-|-----|------|-------|------|
-| Strategy | Sparkles | Blue | /co-pilot/strategy |
-| Lounges & Bars | Wine | Purple | /co-pilot/bars |
-| Briefing | MessageSquare | Indigo | /co-pilot/briefing |
-| Map | Map | Green | /co-pilot/map |
-| Intel | Target | Amber | /co-pilot/intel |
-| ~~Translate~~ | Languages | Sky | /co-pilot/translate — retired 2026-09-13 (redirects to Coach) |
-| Concierge | QrCode | Teal | /co-pilot/concierge |
-
-Active tab: icon color + background color + bottom border. Bars tab has animated green pulse indicator.
-
----
+| Tab | Icon | Path |
+|---|---|---|
+| Strategy | Compass | /co-pilot/strategy |
+| Coach | Sparkles | /co-pilot/coach |
+| Lounges & Bars | Wine | /co-pilot/bars |
+| Briefing | MessageSquare | /co-pilot/briefing |
+| Concierge | QrCode | /co-pilot/concierge |
 
 ## 4. Layout Architecture
 
-**File:** `client/src/layouts/CoPilotLayout.tsx`
+[CoPilotLayout](../../client/src/layouts/CoPilotLayout.tsx) reserves space for the fixed tabs and renders the active route under the shared header. Strategy shows advice first, with its map and venues on the same page. The location action belongs in the header. Strategy refresh reuses the prepared source.
 
-```html
-<div class="min-h-screen bg-gray-50">
-  <GlobalHeader />          <!-- Location, weather, AQI, snapshot status -->
-  <main class="main-content-with-header pb-24">
-    <Outlet />              <!-- Page content -->
-  </main>
-  <BottomTabNavigation />   <!-- Fixed bottom tabs -->
-  <Toaster />               <!-- Toast notifications -->
-</div>
-```
-
-### GlobalHeader
-
-Shows: city/state, weather temp + conditions, AQI badge, snapshot status. Updates reactively from LocationContext.
-
----
+Coach uses the dynamic viewport height and scrolls the conversation independently. The location and refresh controls on that page belong to Coach. Details and notes open on request. The composer stays above the bottom navigation.
 
 ## 5. Shared Components (Shadcn/ui)
 
@@ -247,7 +227,7 @@ Three types: venue, strategy, app. Each submits to different endpoint. Includes 
 | Area | Status |
 |------|--------|
 | Provider hierarchy (Auth→Location→CoPilot) | Working |
-| 7-tab navigation (color-coded) | Working |
+| Five-tab navigation | Working |
 | GlobalHeader (location + weather) | Working |
 | Shadcn/ui component library | Working (40+ components) |
 | Dark mode | Implemented (class strategy) |

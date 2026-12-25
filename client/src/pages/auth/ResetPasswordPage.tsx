@@ -15,6 +15,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Loader2, CheckCircle, ArrowLeft } from 'lucide-react';
 import { API_ROUTES } from '@/constants/apiRoutes';
 
+const codeSlotClass = 'w-8 min-[380px]:w-10 rounded-md border bg-white border-slate-400 text-slate-900 [&_.animate-caret-blink]:bg-slate-900';
+
 // September 13, 2026: token links omit SMS identity fields; validate only the active flow.
 const resetPasswordSchema = (isTokenReset: boolean) => z.object({
   code: isTokenReset ? z.string().optional() : z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
@@ -93,21 +95,21 @@ export default function ResetPasswordPage() {
 
   if (success) {
     return (
-      <div className="min-h-dvh flex flex-col items-center justify-center bg-gray-50 p-4 overflow-y-auto">
-        <Card className="w-full max-w-md bg-white border-gray-200 shadow-lg">
+      <div className="min-h-dvh flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 overflow-y-auto">
+        <Card className="w-full max-w-md bg-white text-slate-900 border-blue-100 shadow-lg">
           <CardHeader className="text-center">
-            <div className="mx-auto mb-4 w-16 h-16 bg-gradient-to-br from-green-400 to-emerald-500 rounded-full flex items-center justify-center">
+            <div className="mx-auto mb-4 w-16 h-16 bg-gradient-to-br from-green-700 to-emerald-700 rounded-full flex items-center justify-center">
               <CheckCircle className="w-8 h-8 text-white" />
             </div>
-            <CardTitle className="text-2xl text-gray-800">Password Reset!</CardTitle>
-            <CardDescription className="text-gray-500">
+            <CardTitle className="text-2xl text-slate-900">Password Reset!</CardTitle>
+            <CardDescription className="text-slate-600">
               Your password has been successfully reset. You can now sign in with your new password.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <Link to="/auth/sign-in">
               <Button
-                className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white"
+                className="w-full bg-gradient-to-br from-blue-600 to-violet-600 hover:from-blue-700 hover:to-violet-700 text-white disabled:bg-none disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-100"
               >
                 Sign In
               </Button>
@@ -119,14 +121,14 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center bg-gray-50 p-4 overflow-y-auto">
-      <Card className="w-full max-w-md bg-white border-gray-200 shadow-lg">
+    <div className="min-h-dvh flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 overflow-y-auto">
+      <Card className="w-full max-w-md bg-white text-slate-900 border-blue-100 shadow-lg">
         <CardHeader className="text-center">
-          <div className="mx-auto mb-4 w-16 h-16 bg-gradient-to-br from-blue-600 to-purple-600 rounded-full flex items-center justify-center">
+          <div className="mx-auto mb-4 w-16 h-16 bg-gradient-to-br from-blue-600 to-violet-600 rounded-full flex items-center justify-center">
             <span className="text-2xl font-bold text-white">VP</span>
           </div>
-          <CardTitle className="text-2xl text-gray-800">Reset Password</CardTitle>
-          <CardDescription className="text-gray-500">
+          <CardTitle className="text-2xl text-slate-900">Reset Password</CardTitle>
+          <CardDescription className="text-slate-600">
             {isTokenReset
               ? 'Enter your new password below'
               : 'Enter the code sent to your phone and create a new password'}
@@ -149,16 +151,16 @@ export default function ResetPasswordPage() {
                     name="email"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Email</FormLabel>
+                        <FormLabel className="text-slate-700">Email</FormLabel>
                         <FormControl>
                           <Input
                             type="email"
                             placeholder="driver@example.com"
-                            className="bg-white border-gray-300 text-gray-800 placeholder:text-gray-500"
+                            className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -168,27 +170,27 @@ export default function ResetPasswordPage() {
                     name="code"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Verification Code</FormLabel>
+                        <FormLabel className="text-slate-700">Verification Code</FormLabel>
                         <FormControl>
                           <InputOTP
                             maxLength={6}
                             value={field.value}
                             onChange={field.onChange}
                           >
-                            <InputOTPGroup className="gap-2">
-                              <InputOTPSlot index={0} className="bg-white border-gray-300 text-gray-800" />
-                              <InputOTPSlot index={1} className="bg-white border-gray-300 text-gray-800" />
-                              <InputOTPSlot index={2} className="bg-white border-gray-300 text-gray-800" />
-                              <InputOTPSlot index={3} className="bg-white border-gray-300 text-gray-800" />
-                              <InputOTPSlot index={4} className="bg-white border-gray-300 text-gray-800" />
-                              <InputOTPSlot index={5} className="bg-white border-gray-300 text-gray-800" />
+                            <InputOTPGroup className="gap-1 min-[380px]:gap-2">
+                              <InputOTPSlot index={0} className={codeSlotClass} />
+                              <InputOTPSlot index={1} className={codeSlotClass} />
+                              <InputOTPSlot index={2} className={codeSlotClass} />
+                              <InputOTPSlot index={3} className={codeSlotClass} />
+                              <InputOTPSlot index={4} className={codeSlotClass} />
+                              <InputOTPSlot index={5} className={codeSlotClass} />
                             </InputOTPGroup>
                           </InputOTP>
                         </FormControl>
-                        <FormDescription className="text-gray-500 text-xs">
+                        <FormDescription className="text-slate-600 text-xs">
                           Enter the 6-digit code sent to your phone
                         </FormDescription>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -200,19 +202,19 @@ export default function ResetPasswordPage() {
                 name="newPassword"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">New Password</FormLabel>
+                    <FormLabel className="text-slate-700">New Password</FormLabel>
                     <FormControl>
                       <Input
                         type="password"
                         placeholder="Create a new password"
-                        className="bg-white border-gray-300 text-gray-800 placeholder:text-gray-500"
+                        className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                         {...field}
                       />
                     </FormControl>
-                    <FormDescription className="text-gray-500 text-xs">
+                    <FormDescription className="text-slate-600 text-xs">
                       Min 8 chars, 1 uppercase, 1 lowercase, 1 number
                     </FormDescription>
-                    <FormMessage />
+                    <FormMessage className="text-red-700" />
                   </FormItem>
                 )}
               />
@@ -222,23 +224,23 @@ export default function ResetPasswordPage() {
                 name="confirmPassword"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Confirm New Password</FormLabel>
+                    <FormLabel className="text-slate-700">Confirm New Password</FormLabel>
                     <FormControl>
                       <Input
                         type="password"
                         placeholder="Confirm your new password"
-                        className="bg-white border-gray-300 text-gray-800 placeholder:text-gray-500"
+                        className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                         {...field}
                       />
                     </FormControl>
-                    <FormMessage />
+                    <FormMessage className="text-red-700" />
                   </FormItem>
                 )}
               />
 
               <Button
                 type="submit"
-                className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white"
+                className="w-full bg-gradient-to-br from-blue-600 to-violet-600 hover:from-blue-700 hover:to-violet-700 text-white disabled:bg-none disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-100"
                 disabled={isLoading}
               >
                 {isLoading ? (
@@ -254,7 +256,7 @@ export default function ResetPasswordPage() {
           </Form>
 
           <div className="mt-6 text-center">
-            <Link to="/auth/sign-in" className="text-blue-600 hover:text-blue-700 text-sm">
+            <Link to="/auth/sign-in" className="text-blue-700 hover:text-blue-800 hover:underline text-sm">
               <ArrowLeft className="inline mr-1 h-4 w-4" />
               Back to Sign In
             </Link>

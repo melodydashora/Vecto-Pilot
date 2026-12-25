@@ -5,13 +5,14 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Menu, Settings, Calendar, Gauge, Info, HelpCircle, LogOut, TrendingUp, X } from 'lucide-react';
+import { Menu, Settings, Calendar, Gauge, Info, HelpCircle, LogOut, TrendingUp } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
   SheetContent,
   SheetHeader,
+  SheetDescription,
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
@@ -41,32 +42,23 @@ export default function HamburgerMenu() {
         <Button
           variant="ghost"
           size="sm"
-          className="text-white hover:bg-white/20 p-2"
+          className="h-11 w-11 p-2 text-white hover:bg-white/15 hover:text-white"
           title="Menu"
           aria-label="Open menu"
         >
           <Menu className="h-5 w-5" />
         </Button>
       </SheetTrigger>
-      <SheetContent side="right" className="w-64 p-0">
-        <SheetHeader className="p-4 pb-2 border-b bg-gradient-to-r from-purple-600 to-blue-600">
-          <div className="flex items-center justify-between">
-            <SheetTitle className="text-white text-lg">Menu</SheetTitle>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-white hover:bg-white/20 p-1 h-auto"
-              onClick={() => setOpen(false)}
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
+      <SheetContent side="right" className="w-72 overflow-y-auto p-0">
+        <SheetHeader className="border-b p-4 text-left">
+          <SheetTitle>Menu</SheetTitle>
+          <SheetDescription className="sr-only">Tools and account settings</SheetDescription>
         </SheetHeader>
-        <nav className="p-2">
+        <nav aria-label="More tools" className="p-2">
           {MENU_ITEMS.map(item => (
             <button
               key={item.path}
-              className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
+              className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left text-sm font-medium text-foreground hover:bg-muted transition-colors"
               onClick={() => {
                 navigate(item.path);
                 setOpen(false);

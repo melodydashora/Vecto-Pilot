@@ -587,21 +587,21 @@ function SettingsEditor() {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-          <p className="text-gray-500 text-sm">Manage your profile and preferences</p>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Settings</h1>
+          <p className="text-slate-600 dark:text-slate-300 text-sm">Manage your profile and preferences</p>
         </div>
       </div>
 
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="space-y-6">
-          <div className="rounded-lg border border-gray-200 bg-white p-3 text-sm">
-            <p className="font-medium text-gray-900">Your services</p>
-            <p className="mt-1 break-words text-gray-600">
+          <div className="rounded-lg border border-blue-100 bg-card dark:border-slate-700 p-3 text-sm">
+            <p className="font-medium text-slate-900 dark:text-slate-100">Your services</p>
+            <p className="mt-1 break-words text-slate-600 dark:text-slate-300">
               {watchPlatforms?.length
                 ? watchPlatforms.map(id => SETTINGS_PLATFORMS.find(option => option.id === id)?.label ?? id).join(' · ')
                 : 'No services selected'}
             </p>
-            <p className="mt-1 text-xs text-gray-500">{form.formState.isDirty ? 'Unsaved changes' : 'No unsaved changes'} · Selections stay with you when changing sections.</p>
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{form.formState.isDirty ? 'Unsaved changes' : 'No unsaved changes'} · Selections stay with you when changing sections.</p>
           </div>
           {validationMessage && <Alert role="alert"><AlertDescription>{validationMessage}</AlertDescription></Alert>}
           <Tabs value={section} onValueChange={value => setSection(value as SettingsSection)}>
@@ -613,10 +613,10 @@ function SettingsEditor() {
             </TabsList>
           <TabsContent value="profile" forceMount hidden={section !== 'profile'} className="space-y-4">
           {/* Personal Info Section */}
-          <Card className="bg-white border-gray-200 shadow-sm">
+          <Card className="border-blue-100 dark:border-slate-700 shadow-sm">
             <CardHeader className="pb-4">
               <CardTitle className="flex items-center gap-2 text-lg">
-                <User className="h-5 w-5 text-blue-400" />
+                <User className="h-5 w-5 text-blue-600 dark:text-blue-400" />
                 Personal Info
               </CardTitle>
               <CardDescription>Your account information</CardDescription>
@@ -625,31 +625,31 @@ function SettingsEditor() {
               {/* Read-only fields */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-gray-500">First Name</label>
+                  <label className="text-sm font-medium text-slate-600 dark:text-slate-300">First Name</label>
                   <Input
                     value={profile.firstName}
                     disabled
-                    className="bg-gray-100 border-gray-200 text-gray-500"
+                    className="bg-muted border-input text-slate-700 dark:text-slate-200 disabled:opacity-100"
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-gray-500">Last Name</label>
+                  <label className="text-sm font-medium text-slate-600 dark:text-slate-300">Last Name</label>
                   <Input
                     value={profile.lastName}
                     disabled
-                    className="bg-gray-100 border-gray-200 text-gray-500"
+                    className="bg-muted border-input text-slate-700 dark:text-slate-200 disabled:opacity-100"
                   />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-500">Email</label>
+                <label className="text-sm font-medium text-slate-600 dark:text-slate-300">Email</label>
                 <Input
                   value={profile.email}
                   disabled
-                  className="bg-gray-100 border-gray-200 text-gray-500"
+                  className="bg-muted border-input text-slate-700 dark:text-slate-200 disabled:opacity-100"
                 />
-                <p className="text-xs text-gray-500">Contact support to change your email</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">Contact support to change your email</p>
               </div>
 
               {/* Editable fields */}
@@ -658,15 +658,15 @@ function SettingsEditor() {
                 name="nickname"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Nickname</FormLabel>
+                    <FormLabel className="text-slate-700 dark:text-slate-200">Nickname</FormLabel>
                     <FormControl>
                       <Input
                         placeholder="How should we greet you?"
-                        className="bg-white border-gray-300 text-gray-900 placeholder:text-gray-400"
+                        className="bg-background border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300"
                         {...field}
                       />
                     </FormControl>
-                    <FormDescription className="text-gray-500 text-xs">This is what we'll use to greet you in the app</FormDescription>
+                    <FormDescription className="text-slate-600 dark:text-slate-300 text-xs">This is what we'll use to greet you in the app</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -677,15 +677,15 @@ function SettingsEditor() {
                 name="phone"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Phone Number</FormLabel>
+                    <FormLabel className="text-slate-700 dark:text-slate-200">Phone Number</FormLabel>
                       <div className="flex gap-2">
-                        <div className="flex items-center px-3 bg-gray-100 border border-gray-300 rounded-md text-gray-600 text-sm min-w-[60px] justify-center">
+                        <div className="flex items-center px-3 bg-muted border border-input rounded-md text-slate-600 dark:text-slate-300 text-sm min-w-[60px] justify-center">
                           +1
                         </div>
                         <FormControl><Input
                           type="tel"
                           placeholder="(555) 555-5555"
-                          className="bg-white border-gray-300 text-gray-900 placeholder:text-gray-400 flex-1 min-w-0"
+                          className="bg-background border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300 flex-1 min-w-0"
                           {...field}
                         /></FormControl>
                       </div>
@@ -723,10 +723,10 @@ function SettingsEditor() {
           </TabsContent>
           <TabsContent value="location" forceMount hidden={section !== 'location'}>
           {/* Base Location Section */}
-          <Card className="bg-white border-gray-200 shadow-sm">
+          <Card className="border-blue-100 dark:border-slate-700 shadow-sm">
             <CardHeader className="pb-4">
               <CardTitle className="flex items-center gap-2 text-lg">
-                <MapPin className="h-5 w-5 text-green-400" />
+                <MapPin className="h-5 w-5 text-green-700 dark:text-green-400" />
                 Base Location
               </CardTitle>
               <CardDescription>Your home address for distance calculations</CardDescription>
@@ -737,11 +737,11 @@ function SettingsEditor() {
                 name="address1"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Base Address</FormLabel>
+                    <FormLabel className="text-slate-700 dark:text-slate-200">Base Address</FormLabel>
                     <FormControl>
                       <Input
                         placeholder="Street address"
-                        className="bg-white border-gray-300 text-gray-900 placeholder:text-gray-400"
+                        className="bg-background border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300"
                         {...field}
                       />
                     </FormControl>
@@ -755,11 +755,11 @@ function SettingsEditor() {
                 name="address2"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Base Address 2 (Optional)</FormLabel>
+                    <FormLabel className="text-slate-700 dark:text-slate-200">Base Address 2 (Optional)</FormLabel>
                     <FormControl>
                       <Input
                         placeholder="Apt, suite, unit, etc."
-                        className="bg-white border-gray-300 text-gray-900 placeholder:text-gray-400"
+                        className="bg-background border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300"
                         {...field}
                       />
                     </FormControl>
@@ -775,10 +775,10 @@ function SettingsEditor() {
                   name="country"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-gray-700">Country</FormLabel>
+                      <FormLabel className="text-slate-700 dark:text-slate-200">Country</FormLabel>
                       <Select key={`country-${field.value}`} onValueChange={field.onChange} value={field.value}>
                         <FormControl>
-                          <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-white border-gray-300 text-gray-800">
+                          <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100">
                             <SelectValue placeholder="Select country" />
                           </SelectTrigger>
                         </FormControl>
@@ -801,7 +801,7 @@ function SettingsEditor() {
                   name="stateTerritory"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-gray-700">State/Province</FormLabel>
+                      <FormLabel className="text-slate-700 dark:text-slate-200">State/Province</FormLabel>
                       {regions.length > 0 ? (
                         <Select
                           key={`state-${field.value}`}
@@ -810,7 +810,7 @@ function SettingsEditor() {
                           disabled={!watchCountry || isLoadingRegions}
                         >
                           <FormControl>
-                            <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-white border-gray-300 text-gray-800">
+                            <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100">
                               <SelectValue placeholder={
                                 !watchCountry
                                   ? 'Select country first'
@@ -832,7 +832,7 @@ function SettingsEditor() {
                         <FormControl>
                           <Input
                             placeholder={isLoadingRegions ? 'Loading...' : 'Enter state/province'}
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100"
                             disabled={!watchCountry || isLoadingRegions}
                             {...field}
                           />
@@ -850,11 +850,11 @@ function SettingsEditor() {
                   name="city"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-gray-700">City</FormLabel>
+                      <FormLabel className="text-slate-700 dark:text-slate-200">City</FormLabel>
                       <FormControl>
                         <Input
                           placeholder="City"
-                          className="bg-white border-gray-300 text-gray-900 placeholder:text-gray-400"
+                          className="bg-background border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300"
                           {...field}
                         />
                       </FormControl>
@@ -868,11 +868,11 @@ function SettingsEditor() {
                   name="zipCode"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-gray-700">ZIP/Postal Code</FormLabel>
+                      <FormLabel className="text-slate-700 dark:text-slate-200">ZIP/Postal Code</FormLabel>
                       <FormControl>
                         <Input
                           placeholder="ZIP code"
-                          className="bg-white border-gray-300 text-gray-900 placeholder:text-gray-400"
+                          className="bg-background border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 placeholder:text-slate-600 dark:placeholder:text-slate-300"
                           {...field}
                         />
                       </FormControl>
@@ -888,7 +888,7 @@ function SettingsEditor() {
                 name="market"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Market</FormLabel>
+                    <FormLabel className="text-slate-700 dark:text-slate-200">Market</FormLabel>
                     {markets.length > 0 ? (
                       <>
                         <Select
@@ -903,7 +903,7 @@ function SettingsEditor() {
                           disabled={!watchCountry || isLoadingMarkets || (isSaving && isOtherMarket)}
                         >
                           <FormControl>
-                            <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-white border-gray-300 text-gray-800">
+                            <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100">
                               <SelectValue placeholder={
                                 !watchCountry
                                   ? 'Select country first'
@@ -924,14 +924,14 @@ function SettingsEditor() {
                           </SelectContent>
                         </Select>
                         {watchState && (
-                          <FormDescription className="text-gray-500 text-xs">
+                          <FormDescription className="text-slate-600 dark:text-slate-300 text-xs">
                             Showing markets in {watchState}
                           </FormDescription>
                         )}
                         {/* Show text input when "Other" is selected */}
                         {isOtherMarket && (
                           <div className="mt-2">
-                            <label htmlFor="settings-custom-market" className="text-sm font-medium text-gray-700">Custom market name</label>
+                            <label htmlFor="settings-custom-market" className="text-sm font-medium text-slate-700 dark:text-slate-200">Custom market name</label>
                             <Input
                               id="settings-custom-market"
                               ref={customMarketRef}
@@ -939,11 +939,11 @@ function SettingsEditor() {
                               aria-invalid={Boolean(customMarketError)}
                               aria-describedby="settings-custom-market-help"
                               placeholder="Enter your market name (e.g., Dallas-Fort Worth)"
-                              className="bg-white border-gray-300 text-gray-800"
+                              className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100"
                               value={customMarket}
                               onChange={(e) => { setCustomMarket(e.target.value); setCustomMarketError(''); }}
                             />
-                            <FormDescription id="settings-custom-market-help" className="text-gray-500 text-xs mt-1">
+                            <FormDescription id="settings-custom-market-help" className="text-slate-600 dark:text-slate-300 text-xs mt-1">
                               {customMarketError || (isSaving ? 'Saving this market name. Other settings remain editable.' : 'Your market will be added to our database')}
                             </FormDescription>
                           </div>
@@ -954,12 +954,12 @@ function SettingsEditor() {
                         <FormControl>
                           <Input
                             placeholder={isLoadingMarkets ? 'Loading...' : 'Enter your market (e.g., Dallas-Fort Worth)'}
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100"
                             disabled={!watchCountry || isLoadingMarkets}
                             {...field}
                           />
                         </FormControl>
-                        <FormDescription className="text-gray-500 text-xs">
+                        <FormDescription className="text-slate-600 dark:text-slate-300 text-xs">
                           Enter the city/metro area where you primarily drive
                         </FormDescription>
                       </>
@@ -974,10 +974,10 @@ function SettingsEditor() {
           </TabsContent>
           <TabsContent value="vehicle" forceMount hidden={section !== 'vehicle'} className="space-y-4">
           {/* Vehicle Section */}
-          <Card className="bg-white border-gray-200 shadow-sm">
+          <Card className="border-blue-100 dark:border-slate-700 shadow-sm">
             <CardHeader className="pb-4">
               <CardTitle className="flex items-center gap-2 text-lg">
-                <Car className="h-5 w-5 text-purple-400" />
+                <Car className="h-5 w-5 text-violet-700 dark:text-violet-400" />
                 Vehicle
               </CardTitle>
               <CardDescription>Your primary vehicle information</CardDescription>
@@ -989,11 +989,11 @@ function SettingsEditor() {
                 name="vehicleYear"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Year</FormLabel>
+                    <FormLabel className="text-slate-700 dark:text-slate-200">Year</FormLabel>
                     {/* 2026-02-13: key forces Radix Select to re-mount when form.reset() updates value */}
                     <Select key={`year-${field.value}`} onValueChange={(val) => field.onChange(parseInt(val))} value={field.value?.toString()}>
                       <FormControl>
-                        <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-white border-gray-300 text-gray-800">
+                        <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100">
                           <SelectValue placeholder="Select year" />
                         </SelectTrigger>
                       </FormControl>
@@ -1017,11 +1017,11 @@ function SettingsEditor() {
                   name="vehicleMake"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-gray-700">Make</FormLabel>
+                      <FormLabel className="text-slate-700 dark:text-slate-200">Make</FormLabel>
                       <FormControl>
                         <Input
                           placeholder="e.g., Toyota, Honda"
-                          className="bg-white border-gray-300 text-gray-800"
+                          className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100"
                           autoComplete="off"
                           {...field}
                         />
@@ -1036,11 +1036,11 @@ function SettingsEditor() {
                   name="vehicleModel"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-gray-700">Model</FormLabel>
+                      <FormLabel className="text-slate-700 dark:text-slate-200">Model</FormLabel>
                       <FormControl>
                         <Input
                           placeholder="e.g., Camry, Model 3"
-                          className="bg-white border-gray-300 text-gray-800"
+                          className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100"
                           autoComplete="off"
                           {...field}
                         />
@@ -1056,11 +1056,11 @@ function SettingsEditor() {
                 name="seatbelts"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Number of Seatbelts</FormLabel>
+                    <FormLabel className="text-slate-700 dark:text-slate-200">Number of Seatbelts</FormLabel>
                     {/* 2026-02-13: key forces Radix Select to re-mount when form.reset() updates value */}
                     <Select key={`seatbelts-${field.value}`} onValueChange={(v) => field.onChange(parseInt(v))} value={field.value?.toString()}>
                       <FormControl>
-                        <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-white border-gray-300 text-gray-800 w-32">
+                        <SelectTrigger ref={field.ref} onBlur={field.onBlur} className="bg-background border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 w-32">
                           <SelectValue placeholder="Seatbelts" />
                         </SelectTrigger>
                       </FormControl>
@@ -1072,7 +1072,7 @@ function SettingsEditor() {
                         ))}
                       </SelectContent>
                     </Select>
-                    <FormDescription className="text-gray-500 text-xs">Including driver seat</FormDescription>
+                    <FormDescription className="text-slate-600 dark:text-slate-300 text-xs">Including driver seat</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -1080,11 +1080,11 @@ function SettingsEditor() {
             </CardContent>
           </Card>
 
-          <Card className="bg-white border-gray-200 shadow-sm"><CardContent className="pt-6">
+          <Card className="border-blue-100 dark:border-slate-700 shadow-sm"><CardContent className="pt-6">
               {/* Vehicle Attributes Section */}
               <div className="space-y-3">
-                <label className="text-sm font-medium text-gray-700">Vehicle Features</label>
-                <p className="text-xs text-gray-500">Special features of your vehicle</p>
+                <label className="text-sm font-medium text-slate-700 dark:text-slate-200">Vehicle Features</label>
+                <p className="text-xs text-slate-600 dark:text-slate-300">Special features of your vehicle</p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {[
                     { name: 'attrElectric', label: 'Electric (EV)' },
@@ -1098,13 +1098,13 @@ function SettingsEditor() {
                       control={form.control}
                       name={name as keyof SettingsFormData}
                       render={({ field }) => (
-                        <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                        <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-muted transition-colors">
                           <Checkbox
                             id={`settings-${name}`}
                             checked={field.value as boolean}
                             onCheckedChange={field.onChange}
                           />
-                          <label htmlFor={`settings-${name}`} className="text-sm text-gray-700 cursor-pointer">
+                          <label htmlFor={`settings-${name}`} className="text-sm text-slate-700 dark:text-slate-200 cursor-pointer">
                             {label}
                           </label>
                         </div>
@@ -1117,7 +1117,7 @@ function SettingsEditor() {
           </CardContent></Card>
           </TabsContent>
           <TabsContent value="services" forceMount hidden={section !== 'services'}>
-          <Card className="mb-4 bg-white border-gray-200 shadow-sm">
+          <Card className="mb-4 border-blue-100 dark:border-slate-700 shadow-sm">
             <CardHeader><CardTitle>Services for this setup</CardTitle><CardDescription>Choose the services you want to offer. This selection does not grant platform or vehicle eligibility.</CardDescription></CardHeader>
             <CardContent><FormField control={form.control} name="selectedServices" render={({ field }) => <FormItem>
               <div className="grid gap-3 sm:grid-cols-2">{SELECTABLE_SERVICES.map(service => <label key={service.id} className="flex min-h-11 items-center gap-2">
@@ -1128,10 +1128,10 @@ function SettingsEditor() {
             </FormItem>} /></CardContent>
           </Card>
           {/* Rideshare Platforms Section */}
-          <Card className="bg-white border-gray-200 shadow-sm">
+          <Card className="border-blue-100 dark:border-slate-700 shadow-sm">
             <CardHeader className="pb-4">
               <CardTitle className="flex items-center gap-2 text-lg">
-                <Briefcase className="h-5 w-5 text-amber-400" />
+                <Briefcase className="h-5 w-5 text-amber-700 dark:text-amber-400" />
                 Driving services
               </CardTitle>
               <CardDescription>Organize the services and vehicle classes you use.</CardDescription>
@@ -1144,7 +1144,7 @@ function SettingsEditor() {
                   <TabsTrigger value="private" className="whitespace-normal">Private / chauffeur</TabsTrigger>
                 </TabsList>
                 <TabsContent value={serviceSection} className="space-y-4">
-              <p className="text-sm text-gray-600">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
                 {serviceSection === 'premium'
                   ? 'Your luxury vehicle selections. These are separate from the platforms you drive for.'
                   : serviceSection === 'private'
@@ -1172,7 +1172,7 @@ function SettingsEditor() {
                               field.onChange(newValue);
                             }}
                           />
-                          <span className="text-sm text-gray-700">{platform.label}</span>
+                          <span className="text-sm text-slate-700 dark:text-slate-200">{platform.label}</span>
                         </label>
                       ))}
                     </div>
@@ -1183,10 +1183,10 @@ function SettingsEditor() {
               </div>
 
               {/* Vehicle Class Section */}
-              <Separator className="bg-gray-200" />
+              <Separator className="bg-border" />
               <div className="space-y-3" hidden={serviceSection === 'private'}>
-                <label className="text-sm font-medium text-gray-700">Vehicle Class</label>
-                <p className="text-xs text-gray-500">What type of vehicle do you drive?</p>
+                <label className="text-sm font-medium text-slate-700 dark:text-slate-200">Vehicle Class</label>
+                <p className="text-xs text-slate-600 dark:text-slate-300">What type of vehicle do you drive?</p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {[
                     { name: 'eligEconomy', label: 'Economy' },
@@ -1201,13 +1201,13 @@ function SettingsEditor() {
                       control={form.control}
                       name={name as keyof SettingsFormData}
                       render={({ field }) => (
-                        <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                        <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-muted transition-colors">
                           <Checkbox
                             id={`settings-${name}`}
                             checked={field.value as boolean}
                             onCheckedChange={field.onChange}
                           />
-                          <label htmlFor={`settings-${name}`} className="text-sm text-gray-700 cursor-pointer">
+                          <label htmlFor={`settings-${name}`} className="text-sm text-slate-700 dark:text-slate-200 cursor-pointer">
                             {label}
                           </label>
                         </div>
@@ -1218,10 +1218,10 @@ function SettingsEditor() {
               </div>
 
               {/* Service Preferences Section */}
-              <Separator className="bg-gray-200" />
+              <Separator className="bg-border" />
               <div className="space-y-3">
-                <label className="text-sm font-medium text-gray-700">Service Preferences</label>
-                <p className="text-xs text-gray-500">Rides you're willing to take (unchecked = avoid)</p>
+                <label className="text-sm font-medium text-slate-700 dark:text-slate-200">Service Preferences</label>
+                <p className="text-xs text-slate-600 dark:text-slate-300">Rides you're willing to take (unchecked = avoid)</p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {[
                     { name: 'prefPetFriendly', label: 'Pet Friendly' },
@@ -1234,13 +1234,13 @@ function SettingsEditor() {
                       control={form.control}
                       name={name as keyof SettingsFormData}
                       render={({ field }) => (
-                        <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-gray-50 transition-colors">
+                        <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-muted transition-colors">
                           <Checkbox
                             id={`settings-${name}`}
                             checked={field.value as boolean}
                             onCheckedChange={field.onChange}
                           />
-                          <label htmlFor={`settings-${name}`} className="text-sm text-gray-700 cursor-pointer">
+                          <label htmlFor={`settings-${name}`} className="text-sm text-slate-700 dark:text-slate-200 cursor-pointer">
                             {label}
                           </label>
                         </div>
@@ -1250,7 +1250,7 @@ function SettingsEditor() {
                 </div>
               </div>
 
-              <Separator className="bg-gray-200" />
+              <Separator className="bg-border" />
 
               <FormField
                 control={form.control}
@@ -1262,7 +1262,7 @@ function SettingsEditor() {
                       checked={field.value}
                       onCheckedChange={field.onChange}
                     />
-                    <label htmlFor="settings-marketingOptIn" className="text-sm text-gray-700 cursor-pointer">
+                    <label htmlFor="settings-marketingOptIn" className="text-sm text-slate-700 dark:text-slate-200 cursor-pointer">
                       Send me tips, updates, and promotional content
                     </label>
                   </div>
@@ -1279,7 +1279,7 @@ function SettingsEditor() {
             onClick={() => navigate('/co-pilot/offer-analyzer')}>Offer Analyzer</Button>
 
           {/* Save Button */}
-          <div className="sticky bottom-20 bg-gradient-to-t from-gray-50 via-gray-50 to-transparent pt-4">
+          <div className="sticky bottom-20 bg-gradient-to-t from-slate-50 via-slate-50 dark:from-background dark:via-background to-transparent pt-4">
             <Button
               type="submit"
               className="w-full bg-blue-600 hover:bg-blue-700"
@@ -1305,7 +1305,7 @@ function SettingsEditor() {
       <div className="text-center mt-6 pb-4">
         <a
           href="/co-pilot/about"
-          className="text-sm text-gray-400 hover:text-gray-600 hover:underline"
+          className="text-sm text-blue-700 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200 hover:underline"
         >
           About Vecto Pilot
         </a>

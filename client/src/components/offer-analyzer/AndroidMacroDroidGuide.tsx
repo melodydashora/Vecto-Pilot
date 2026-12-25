@@ -30,13 +30,13 @@ export default function AndroidMacroDroidGuide({ hookUrl, tokenReady, onCopyToke
   }, [step]);
 
   return (
-    <details id="android-macrodroid-guide" className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 text-sm text-gray-700">
-      <summary className="cursor-pointer text-base font-semibold text-gray-900">
+    <details id="android-macrodroid-guide" className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/40 p-4 text-sm text-slate-700 dark:text-slate-200">
+      <summary className="cursor-pointer text-base font-semibold text-slate-900 dark:text-slate-100">
         Android: MacroDroid screenshot setup · illustrated guide
       </summary>
       <div className="mt-4 space-y-5">
         <p>Take your normal screenshot with <strong>Uber Driver on screen</strong> to send the current screen text to Offer Analyzer. No floating trigger is required. Screenshots from other apps are blocked by the checks below.</p>
-        <p className="text-xs text-gray-600">Set up and test while parked. This app filter also allows non-offer screens inside Uber Driver. It does not automatically detect new offers. Pictures are schematic illustrations of the tested Samsung setup; Android and MacroDroid labels can vary.</p>
+        <p className="text-xs text-slate-600 dark:text-slate-300">Set up and test while parked. This app filter also allows non-offer screens inside Uber Driver. It does not automatically detect new offers. Pictures are schematic illustrations of the tested Samsung setup; Android and MacroDroid labels can vary.</p>
         <nav aria-label="MacroDroid setup steps" className="grid grid-cols-4 gap-2 sm:grid-cols-7">
           {steps.map((item, index) => (
             <Button key={item.title} type="button" variant={index === step ? 'default' : 'outline'} className="h-11 px-0" aria-label={`Step ${index + 1}: ${item.title}`} aria-current={index === step ? 'step' : undefined} onClick={() => setStep(index)}>
@@ -45,16 +45,16 @@ export default function AndroidMacroDroidGuide({ hookUrl, tokenReady, onCopyToke
           ))}
         </nav>
         <section aria-labelledby="macrodroid-step-heading" className="space-y-4">
-          <h3 id="macrodroid-step-heading" ref={headingRef} tabIndex={-1} className="scroll-mt-24 text-lg font-semibold text-gray-900" aria-live="polite">{step + 1}. {current.title}</h3>
-          <figure className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+          <h3 id="macrodroid-step-heading" ref={headingRef} tabIndex={-1} className="scroll-mt-24 text-lg font-semibold text-slate-900 dark:text-slate-100" aria-live="polite">{step + 1}. {current.title}</h3>
+          <figure className="overflow-hidden rounded-lg border border-border bg-card">
             <a href={`/guides/macrodroid/${current.image}`} target="_blank" rel="noopener noreferrer" aria-label={`Open larger picture: ${current.title}`}>
               <img src={`/guides/macrodroid/${current.image}`} alt={current.alt} width="640" height="460" className="h-auto w-full" />
             </a>
-            <figcaption className="border-t px-3 py-2 text-xs text-gray-500">Illustration · tap the picture to open it larger. Examples contain no personal token.</figcaption>
+            <figcaption className="border-t px-3 py-2 text-xs text-slate-600 dark:text-slate-300">Illustration · tap the picture to open it larger. Examples contain no personal token.</figcaption>
           </figure>
 
           {step === 0 && <ol className="list-decimal space-y-3 pl-5">
-            <li>Install <a href="https://www.macrodroid.com/" target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">MacroDroid</a>. If you already have a macro, use <strong>Export/Import → Export → Storage</strong> to keep a private backup before editing.</li>
+            <li>Install <a href="https://www.macrodroid.com/" target="_blank" rel="noopener noreferrer" className="text-blue-700 dark:text-blue-300 underline">MacroDroid</a>. If you already have a macro, use <strong>Export/Import → Export → Storage</strong> to keep a private backup before editing.</li>
             <li>Create or open your <strong>Offer Analyzer</strong> macro. Keep it <strong>disabled while editing</strong>. If you already have a working request, preserve its actions and add the guards in steps 2 and 5.</li>
             <li>In Android Settings, search for <strong>Usage data access</strong> (or Usage Access) and turn it on for MacroDroid. This lets the app check which app is in front.</li>
             <li>When MacroDroid requests access for the screenshot folder or screen-reading action, follow its prompts. If offered a screen-capture choice, use <strong>Entire screen</strong> for this flow. Review the access before granting it.</li>
@@ -70,7 +70,7 @@ export default function AndroidMacroDroidGuide({ hookUrl, tokenReady, onCopyToke
 
           {step === 2 && <div className="space-y-3">
             <p>Create these <strong>local variables</strong> in the macro. Start strings empty and <code>code</code> at <code>0</code>.</p>
-            <div className="overflow-x-auto rounded border border-gray-200 bg-white">
+            <div className="overflow-x-auto rounded border border-border bg-card">
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">MacroDroid local variables</caption>
                 <thead><tr className="border-b"><th scope="col" className="p-2">Type</th><th scope="col" className="p-2">Names</th></tr></thead>
@@ -91,14 +91,14 @@ export default function AndroidMacroDroidGuide({ hookUrl, tokenReady, onCopyToke
           </div>}
 
           {step === 3 && <div className="space-y-3">
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
-              <p className="font-semibold text-gray-900">Every person must insert their own token.</p>
-              <p>Sign in to your own VectoPilot account on this site, review your services and rules, and copy <a href="#offer-shortcut-token" className="text-blue-700 underline">Your shortcut token</a>. Replace <code>YOUR_SHORTCUT_TOKEN</code> with that value. Never use the example text or someone else’s token.</p>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/50 p-3">
+              <p className="font-semibold text-slate-900 dark:text-slate-100">Every person must insert their own token.</p>
+              <p>Sign in to your own VectoPilot account on this site, review your services and rules, and copy <a href="#offer-shortcut-token" className="text-blue-700 dark:text-blue-300 underline">Your shortcut token</a>. Replace <code>YOUR_SHORTCUT_TOKEN</code> with that value. Never use the example text or someone else’s token.</p>
               <Button type="button" variant="outline" className="mt-3" disabled={!tokenReady} onClick={onCopyToken}><Copy className="mr-2 h-4 w-4" />Copy my token</Button>
               {!tokenReady && <p className="mt-2 text-xs">Load or retry your token in the token section below first.</p>}
             </div>
             <ol className="list-decimal space-y-3 pl-5">
-              <li>Add <strong>HTTP Request</strong>, method <strong>POST</strong>. Use this site’s hook URL:<code className="mt-1 block break-all rounded bg-white p-2 select-all">{hookUrl}</code></li>
+              <li>Add <strong>HTTP Request</strong>, method <strong>POST</strong>. Use this site’s hook URL:<code className="mt-1 block break-all rounded bg-card p-2 select-all">{hookUrl}</code></li>
               <li>In <strong>Headers</strong>, add the name <code>X-Shortcut-Token</code> and paste <strong>your token</strong> as its value. Keep it out of the URL and screenshots you share.</li>
               <li>Set content type to <code>application/json</code>, body source to <strong>Text</strong>, and insert the <code>body_json</code> variable with the magic-text picker (<code>{'{lv=body_json}'}</code>).</li>
               <li>Enable <strong>Block next action until complete</strong>. Store the response body in <code>resp</code> and the HTTP return code in <code>code</code>. Use a <strong>30 second timeout</strong> and leave certificate validation enabled.</li>
@@ -133,12 +133,12 @@ export default function AndroidMacroDroidGuide({ hookUrl, tokenReady, onCopyToke
             <p className="text-xs">The working Samsung setup and its app-switch guards were tested, and the owner confirmed it works. A newly rebuilt macro still needs these checks on its own phone.</p>
           </div>}
         </section>
-        <div className="flex items-center justify-between gap-3 border-t border-blue-200 pt-4">
+        <div className="flex items-center justify-between gap-3 border-t border-blue-200 dark:border-blue-800 pt-4">
           <Button type="button" variant="outline" disabled={step === 0} onClick={() => setStep(step - 1)}><ChevronLeft className="mr-1 h-4 w-4" />Back</Button>
-          <span className="text-xs text-gray-600">{step + 1} of {steps.length}</span>
+          <span className="text-xs text-slate-600 dark:text-slate-300">{step + 1} of {steps.length}</span>
           <Button type="button" disabled={step === steps.length - 1} onClick={() => setStep(step + 1)}>Next<ChevronRight className="ml-1 h-4 w-4" /></Button>
         </div>
-        <a href="https://macrodroidforum.com/wiki/index.php/Action:HTTP_Request" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-700 underline">MacroDroid HTTP Request help<ExternalLink className="h-3 w-3" /></a>
+        <a href="https://macrodroidforum.com/wiki/index.php/Action:HTTP_Request" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-700 dark:text-blue-300 underline">MacroDroid HTTP Request help<ExternalLink className="h-3 w-3" /></a>
       </div>
     </details>
   );

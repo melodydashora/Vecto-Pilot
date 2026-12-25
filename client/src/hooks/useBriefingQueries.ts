@@ -30,6 +30,7 @@ import { subscribeBriefingReady } from '@/utils/co-pilot-helpers';
 import type { PipelinePhase } from '@/types/co-pilot';
 import { API_ROUTES, QUERY_KEYS } from '@/constants/apiRoutes';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
+import { handleRequestAuthFailure } from '@/lib/session-auth';
 
 interface BriefingQueriesOptions {
   snapshotId: string | null;
@@ -62,19 +63,6 @@ let coolingOffSnapshotId: string | null = null;
 let coolingOffTimeoutId: ReturnType<typeof setTimeout> | null = null;
 const OWNERSHIP_ERROR_COOLDOWN_MS = 60000;
 let lastOwnershipErrorTime = 0;
-let lastAuthErrorTime = 0;
-const AUTH_ERROR_COOLDOWN_MS = 5000;
-
-function dispatchAuthError(errorType: string) {
-  const now = Date.now();
-  if (now - lastAuthErrorTime < AUTH_ERROR_COOLDOWN_MS) {
-    console.warn(`[BriefingQuery] 🔐 Auth error: ${errorType} - SKIPPED (cooldown active)`);
-    return;
-  }
-  lastAuthErrorTime = now;
-  console.error(`[BriefingQuery] 🔐 Auth error: ${errorType} - dispatching logout`);
-  window.dispatchEvent(new CustomEvent('vecto-auth-error', { detail: { error: errorType } }));
-}
 
 function dispatchSnapshotOwnershipError(failedSnapshotId?: string) {
   if (isInCoolingOff) return;
@@ -105,7 +93,6 @@ if (typeof window !== 'undefined') {
     isInCoolingOff = false;
     coolingOffSnapshotId = null;
     if (coolingOffTimeoutId) { clearTimeout(coolingOffTimeoutId); coolingOffTimeoutId = null; }
-    lastAuthErrorTime = 0;
     lastOwnershipErrorTime = 0;
   });
 }
@@ -289,18 +276,12 @@ export function useBriefingQueries({
         if (signal.aborted) throw error;
         return finishAttempt({ snapshot_id: snapshotId, briefing: {} as any, created_at: '', updated_at: '', generated_at: '', _error: 503 });
       }
-      if (signal.aborted || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) !== requestToken) {
-        return { snapshot_id: snapshotId, briefing: {} as any, created_at: '', updated_at: '', generated_at: '', _authError: true };
-      }
+      if (!isCurrent()) return staleResponse();
 
       if (!response.ok) {
         if (response.status === 401) {
-          try {
-            const errorBody = await response.json();
-            if (!isCurrent()) return staleResponse();
-            dispatchAuthError(errorBody?.error || 'unauthorized');
-          } catch { if (isCurrent()) dispatchAuthError('unauthorized'); }
-          return { snapshot_id: snapshotId, briefing: {} as any, created_at: '', updated_at: '', generated_at: '', _authError: true };
+          handleRequestAuthFailure(response.status, requestToken);
+          return staleResponse();
         }
         if (response.status === 404) {
           try {
@@ -511,12 +492,8 @@ export function useActiveEventsQuery(snapshotId: string | null) {
       if (!isCurrent()) return staleResponse();
       if (!response.ok) {
         if (response.status === 401) {
-          try {
-            const errorBody = await response.json();
-            if (!isCurrent()) return staleResponse();
-            dispatchAuthError(errorBody?.error || 'unauthorized');
-          } catch { if (isCurrent()) dispatchAuthError('unauthorized'); }
-          return { events: [], _authError: true };
+          handleRequestAuthFailure(response.status, requestToken);
+          return staleResponse();
         }
         if (response.status === 404) {
           try {

@@ -89,8 +89,8 @@ export function useCoPilot() {
 }
 
 export function CoPilotProvider({ children }: { children: React.ReactNode }) {
-  const { run, setup, reload: reloadSetup, loading: setupLoading,
-    saving: setupSaving, starting: setupStarting } = useRunSetup();
+  const { run, setup, reload: reloadSetup, loading: setupLoading, canContinue,
+    saving: setupSaving, starting: setupStarting, error: setupError } = useRunSetup();
   const runRef = useRef(run);
   runRef.current = run;
   const locationContext = useLocationContext();
@@ -99,8 +99,8 @@ export function CoPilotProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user, token, sessionId } = useAuth();
   const ownerId = user?.userId ?? null;
   const authScope = useMemo(() => isAuthenticated && ownerId && token
-    ? { ownerId, token, revision: ++nextStrategySession }
-    : null, [isAuthenticated, ownerId, token]);
+    ? { ownerId, token, sessionId, revision: ++nextStrategySession }
+    : null, [isAuthenticated, ownerId, token, sessionId]);
   const authScopeRef = useRef(authScope);
   authScopeRef.current = authScope;
   const [completedStrategy, setCompletedStrategy] = useState<{
@@ -139,8 +139,19 @@ export function CoPilotProvider({ children }: { children: React.ReactNode }) {
     isAuthenticated,
   });
   const generationError = briefingQueries.generationError;
-  const confirmedBriefing = useRef<{ scope: typeof authScope; sessionId: string | null; snapshotId: string } | null>(null);
+  const confirmedBriefing = useRef<{ scope: typeof authScope; sessionId: string | null; snapshotId: string; reads: number } | null>(null);
   const completedSnapshotId = briefingQueries.completedSnapshotId;
+  useEffect(() => {
+    // Let a normally completing POST own its readback. If its response never
+    // arrives, a verified aggregate for this capture wakes the same readback.
+    if (!authScope || !completedSnapshotId || completedSnapshotId !== contextSnapshotId ||
+        completedSnapshotId !== locationContext.collectionId || !locationContext.isUpdating ||
+        locationContext.isLoading || setupLoading || setupSaving || setupStarting) return;
+    const confirm = locationContext.confirmCompletedBriefing;
+    const timer = window.setTimeout(() => confirm?.(completedSnapshotId), 1500);
+    return () => window.clearTimeout(timer);
+  }, [authScope, completedSnapshotId, contextSnapshotId, locationContext.collectionId, locationContext.isUpdating,
+    locationContext.isLoading, locationContext.confirmCompletedBriefing, setupLoading, setupSaving, setupStarting]);
   useEffect(() => {
     // A restored page or interrupted preparation POST can display a completed
     // Briefing while setup still holds its earlier pending state. Completion is
@@ -151,14 +162,27 @@ export function CoPilotProvider({ children }: { children: React.ReactNode }) {
         locationContext.contextReady || locationContext.isUpdating || locationContext.isLoading ||
         setupLoading || setupSaving || setupStarting) return;
     const currentSessionId = sessionId ?? setup?.sessionId ?? null;
+    if (setupError || setup?.currentContextPending ||
+        ['location_permission_denied', 'location_blocked_by_page', 'snapshot_ownership_error', 'briefing_failed'].includes(locationContext.locationError?.code ?? '')) return;
     const previous = confirmedBriefing.current;
-    if (previous?.scope === authScope && previous.sessionId === currentSessionId &&
-        previous.snapshotId === completedSnapshotId) return;
-    confirmedBriefing.current = { scope: authScope, sessionId: currentSessionId, snapshotId: completedSnapshotId };
-    void reloadSetup();
-  }, [authScope, completedSnapshotId, contextSnapshotId, locationContext.contextReady,
+    const reads = previous?.scope === authScope && previous.sessionId === currentSessionId &&
+      previous.snapshotId === completedSnapshotId ? previous.reads : 0;
+    const read = () => {
+      confirmedBriefing.current = { scope: authScope, sessionId: currentSessionId, snapshotId: completedSnapshotId, reads: reads + 1 };
+      void reloadSetup();
+    };
+    if (reads === 0) { read(); return; }
+    // The aggregate can beat canonical readback. Only retry a still-pending
+    // matching source, twice. Never recollect GPS, replay a failed read or
+    // release Strategy based on elapsed time.
+    const saved = setup?.currentSnapshot;
+    if (reads >= 3 || !saved || saved.briefingStatus !== 'pending' ||
+        saved.sourceExpired || saved.briefingFailed || saved.sourceSnapshotId !== completedSnapshotId) return;
+    const timer = window.setTimeout(read, reads === 1 ? 2000 : 5000);
+    return () => window.clearTimeout(timer);
+  }, [authScope, completedSnapshotId, contextSnapshotId, locationContext.contextReady, locationContext.locationError?.code,
     locationContext.isUpdating, locationContext.isLoading, setupLoading, setupSaving,
-    setupStarting, sessionId, setup?.sessionId, reloadSetup]);
+    setupStarting, setupError, sessionId, setup, reloadSetup]);
   const criticalError = useMemo(() => savedCriticalError?.type === 'auth_failed' ? savedCriticalError
     : generationError ? { type: 'briefing_failed' as const, details: generationError } : savedCriticalError,
   [savedCriticalError, generationError]);
@@ -218,8 +242,8 @@ export function CoPilotProvider({ children }: { children: React.ReactNode }) {
   const overrideCoords = locationContext?.overrideCoords;
   const coords = overrideCoords || gpsCoords;
 
-  // Admission hydration and location events are read-only. Only a confirmed
-  // explicit action emits this event and starts Strategy plus venue generation.
+  // Both first-usable admission and explicit retries dispatch this same
+  // owner-scoped waterfall. The server atomically claims the durable job.
   useEffect(() => {
     const handleStart = async (event: Event) => {
       const detail = (event as CustomEvent).detail;
@@ -246,6 +270,7 @@ export function CoPilotProvider({ children }: { children: React.ReactNode }) {
         }
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.BLOCKS_STRATEGY(snapshotId), type: 'active' });
       } catch (error) {
+        waterfallTriggeredRef.current.delete(snapshotId);
         if (!current()) return;
         setGenerationFailure({ scope, runId: admitted.runId,
           message: error instanceof Error ? error.message : 'Strategy refresh was not confirmed. Please retry.' });
@@ -254,6 +279,15 @@ export function CoPilotProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('vecto-strategy-started', handleStart);
     return () => window.removeEventListener('vecto-strategy-started', handleStart);
   }, [queryClient]);
+
+  useEffect(() => {
+    if (!canContinue || !locationContext.contextReady || !setup?.needsStrategyDispatch ||
+        run?.status !== 'running' || run.runId !== setup.currentRun?.runId ||
+        run.snapshotId !== setup.currentSnapshot?.snapshot_id || run.sourceSnapshotId !== setup.currentSnapshot?.sourceSnapshotId ||
+        run.settingsRevision !== setup.settingsRevision || run.rulesVersion !== setup.rulesVersion ||
+        run.rulesHash !== setup.rulesHash || run.rulesSource !== setup.rulesSource) return;
+    window.dispatchEvent(new CustomEvent('vecto-strategy-started', { detail: run }));
+  }, [setup, run, canContinue, locationContext.contextReady]);
 
   // Subscribe to SSE strategy_ready events
   // LESSON LEARNED (Dec 2025): Use refetchQueries instead of invalidateQueries!

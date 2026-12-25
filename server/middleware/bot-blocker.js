@@ -142,6 +142,13 @@ export function botBlocker(req, res, next) {
     return next();
   }
 
+  // Publish may check the root without a browser user agent. Serve the
+  // readiness result through the gateway's normal security middleware.
+  if (path === '/' && (req.method === 'GET' || req.method === 'HEAD') && isBot(userAgent)) {
+    res.locals.rootReadinessProbe = true;
+    return next();
+  }
+
   // 2026-05-23: Allow public legal pages. Privacy policy and terms must be
   // probeable by any user agent — regulators, OAuth provider review tooling
   // (Uber), search engines that respect robots.txt but still verify the page

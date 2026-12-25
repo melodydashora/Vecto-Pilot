@@ -502,8 +502,8 @@ export default function TacticalStagingMap({
   // No missions available
   if (missions.length === 0) {
     return (
-      <Card className="shadow-lg border-gray-200">
-        <CardContent className="p-6 text-center text-gray-500">
+      <Card className="bg-white text-slate-900 shadow-lg border-gray-200">
+        <CardContent className="p-6 text-center text-slate-600">
           <MapPin className="w-12 h-12 mx-auto mb-3 text-gray-300" />
           <p className="font-medium">No missions available</p>
           <p className="text-sm mt-1">Events and airports will appear here when available.</p>
@@ -513,7 +513,7 @@ export default function TacticalStagingMap({
   }
 
   return (
-    <Card className="shadow-lg border-gray-200 overflow-hidden">
+    <Card className="bg-white text-slate-900 shadow-lg border-gray-200 overflow-hidden">
       <CardHeader
         className="bg-gradient-to-r from-slate-50 to-gray-50 border-b border-gray-200 cursor-pointer"
         onClick={() => setExpanded(!expanded)}
@@ -523,7 +523,7 @@ export default function TacticalStagingMap({
             <Target className="w-5 h-5 text-slate-600" />
             <div>
               <CardTitle className="text-lg">Tactical Staging Map</CardTitle>
-              <span className="text-xs text-gray-500 font-normal">
+              <span className="text-xs text-slate-600 font-normal">
                 Events & Airports • {missions.length} targets available
               </span>
             </div>
@@ -541,7 +541,7 @@ export default function TacticalStagingMap({
         <CardContent className="p-0">
           {/* Mission Selector */}
           <div className="p-4 bg-gray-50 border-b border-gray-200">
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
+            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">
               Select Mission Target
             </label>
             <select
@@ -613,7 +613,7 @@ export default function TacticalStagingMap({
                     <div>
                       <h3 className="font-bold text-gray-900">{activeMission.mission.name}</h3>
                       {activeMission.mission.subtitle && (
-                        <p className="text-xs text-gray-500">{activeMission.mission.subtitle}</p>
+                        <p className="text-xs text-slate-600">{activeMission.mission.subtitle}</p>
                       )}
                     </div>
 
@@ -669,7 +669,7 @@ export default function TacticalStagingMap({
                   )}
 
                   {/* Zone Summary */}
-                  <div className="flex gap-4 mt-3 text-xs text-gray-500">
+                  <div className="flex gap-4 mt-3 text-xs text-slate-600">
                     <span className="flex items-center gap-1">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                       {activeMission.stagingZones.length} staging zone(s)
@@ -705,7 +705,7 @@ export default function TacticalStagingMap({
               Avoid
             </span>
             <span className="flex items-center gap-1 ml-auto">
-              <span className="text-gray-400">Traffic layer enabled</span>
+              <span className="text-slate-600">Traffic layer enabled</span>
             </span>
           </div>
         </CardContent>

@@ -19,6 +19,8 @@ import { Loader2, ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import type { MarketOption, RegisterData } from '@/types/auth';
 import { API_ROUTES } from '@/constants/apiRoutes';
 
+const selectTriggerClass = 'bg-white border-slate-400 text-slate-900 data-[placeholder]:text-slate-600 disabled:bg-slate-100 disabled:opacity-100';
+
 // Social login icons as inline SVGs for reliability
 const GoogleIcon = () => (
   <svg className="w-5 h-5" viewBox="0 0 24 24">
@@ -51,10 +53,10 @@ const AppleIcon = () => (
 const OrDivider = () => (
   <div className="relative my-6">
     <div className="absolute inset-0 flex items-center">
-      <div className="w-full border-t border-gray-300" />
+      <div className="w-full border-t border-slate-300" />
     </div>
     <div className="relative flex justify-center text-sm">
-      <span className="px-4 bg-white text-gray-500">or continue with email</span>
+      <span className="px-4 bg-white text-slate-600">or continue with email</span>
     </div>
   </div>
 );
@@ -293,10 +295,10 @@ export default function SignUpPage() {
   // IMPORTANT: All hooks must be called BEFORE this conditional return
   if (authLoading) {
     return (
-      <div className="min-h-dvh flex flex-col items-center justify-center bg-gray-50">
+      <div className="min-h-dvh flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950">
         <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-          <p className="text-gray-500">Loading...</p>
+          <Loader2 className="h-8 w-8 animate-spin text-blue-600 dark:text-blue-300" />
+          <p className="text-slate-600 dark:text-slate-300">Loading...</p>
         </div>
       </div>
     );
@@ -425,26 +427,26 @@ export default function SignUpPage() {
   };
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center bg-gray-50 p-4 py-8 overflow-y-auto">
-      <Card className="w-full max-w-lg bg-white border-gray-200 shadow-lg">
+    <div className="min-h-dvh flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 py-8 overflow-y-auto">
+      <Card className="w-full max-w-lg bg-white text-slate-900 border-blue-100 shadow-lg">
         <CardHeader className="text-center">
-          <div className="mx-auto mb-4 w-16 h-16 bg-gradient-to-br from-blue-600 to-purple-600 rounded-full flex items-center justify-center">
+          <div className="mx-auto mb-4 w-16 h-16 bg-gradient-to-br from-blue-600 to-violet-600 rounded-full flex items-center justify-center">
             <span className="text-2xl font-bold text-white">VP</span>
           </div>
-          <CardTitle className="text-2xl text-gray-800">Create Account</CardTitle>
-          <CardDescription className="text-gray-500">
+          <CardTitle className="text-2xl text-slate-900">Create Account</CardTitle>
+          <CardDescription className="text-slate-600">
             Step {step} of 4: {STEPS[step - 1].description}
           </CardDescription>
 
           {/* Progress indicator */}
           <div className="mt-4">
-            <Progress value={(step / 4) * 100} className="h-2" />
+            <Progress value={(step / 4) * 100} className="h-2 bg-blue-100 [&>div]:bg-blue-600" />
             <div className="flex justify-between mt-2">
               {STEPS.map((s) => (
                 <div
                   key={s.id}
                   className={`flex flex-col items-center ${
-                    s.id <= step ? 'text-blue-600' : 'text-gray-400'
+                    s.id <= step ? 'text-blue-700' : 'text-slate-600'
                   }`}
                 >
                   <div
@@ -452,8 +454,8 @@ export default function SignUpPage() {
                       s.id < step
                         ? 'bg-blue-600 text-white'
                         : s.id === step
-                        ? 'bg-blue-100 border-2 border-blue-600 text-blue-600'
-                        : 'bg-gray-200 text-gray-400'
+                        ? 'bg-blue-100 border-2 border-blue-600 text-blue-800'
+                        : 'bg-slate-200 text-slate-600'
                     }`}
                   >
                     {s.id < step ? <Check className="w-3 h-3" /> : s.id}
@@ -479,7 +481,7 @@ export default function SignUpPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="w-full bg-white hover:bg-gray-50 text-gray-900 border-gray-300"
+                  className="w-full bg-white text-slate-900 border-slate-300 hover:bg-blue-50 hover:text-blue-800 disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-100"
                   onClick={handleGoogleSignUp}
                   disabled={isLoading || socialLoading !== null}
                 >
@@ -497,7 +499,7 @@ export default function SignUpPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="w-full bg-gray-100 text-gray-500 border-gray-200 cursor-not-allowed"
+                  className="w-full bg-slate-100 text-slate-600 border-slate-200 cursor-not-allowed disabled:opacity-100"
                   disabled
                   aria-disabled="true"
                   title="Sign Up with Apple is coming soon"
@@ -522,15 +524,15 @@ export default function SignUpPage() {
                       name="firstName"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-gray-700">First Name *</FormLabel>
+                          <FormLabel className="text-slate-700">First Name *</FormLabel>
                           <FormControl>
                             <Input
                               placeholder="John"
-                              className="bg-white border-gray-300 text-gray-800"
+                              className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                               {...field}
                             />
                           </FormControl>
-                          <FormMessage />
+                          <FormMessage className="text-red-700" />
                         </FormItem>
                       )}
                     />
@@ -539,15 +541,15 @@ export default function SignUpPage() {
                       name="lastName"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-gray-700">Last Name *</FormLabel>
+                          <FormLabel className="text-slate-700">Last Name *</FormLabel>
                           <FormControl>
                             <Input
                               placeholder="Doe"
-                              className="bg-white border-gray-300 text-gray-800"
+                              className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                               {...field}
                             />
                           </FormControl>
-                          <FormMessage />
+                          <FormMessage className="text-red-700" />
                         </FormItem>
                       )}
                     />
@@ -558,16 +560,16 @@ export default function SignUpPage() {
                     name="email"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Email *</FormLabel>
+                        <FormLabel className="text-slate-700">Email *</FormLabel>
                         <FormControl>
                           <Input
                             type="email"
                             placeholder="driver@example.com"
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -577,21 +579,21 @@ export default function SignUpPage() {
                     name="phone"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Phone Number *</FormLabel>
+                        <FormLabel className="text-slate-700">Phone Number *</FormLabel>
                         <div className="flex gap-2">
-                          <div className="flex items-center px-3 bg-gray-100 border border-gray-300 rounded-md text-gray-600 text-sm min-w-[60px] justify-center">
+                          <div className="flex items-center px-3 bg-slate-100 border border-slate-300 rounded-md text-slate-600 text-sm min-w-[60px] justify-center">
                             +1
                           </div>
                           <FormControl>
                             <Input
                               type="tel"
                               placeholder="(555) 123-4567"
-                              className="bg-white border-gray-300 text-gray-800 flex-1"
+                              className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600 flex-1"
                               {...field}
                             />
                           </FormControl>
                         </div>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -601,19 +603,19 @@ export default function SignUpPage() {
                     name="password"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Password *</FormLabel>
+                        <FormLabel className="text-slate-700">Password *</FormLabel>
                         <FormControl>
                           <Input
                             type="password"
                             placeholder="Create a password"
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                             {...field}
                           />
                         </FormControl>
-                        <FormDescription className="text-gray-500 text-xs">
+                        <FormDescription className="text-slate-600 text-xs">
                           Min 8 chars, 1 uppercase, 1 lowercase, 1 number
                         </FormDescription>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -623,16 +625,16 @@ export default function SignUpPage() {
                     name="confirmPassword"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Confirm Password *</FormLabel>
+                        <FormLabel className="text-slate-700">Confirm Password *</FormLabel>
                         <FormControl>
                           <Input
                             type="password"
                             placeholder="Confirm your password"
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -648,10 +650,10 @@ export default function SignUpPage() {
                     name="country"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Country *</FormLabel>
+                        <FormLabel className="text-slate-700">Country *</FormLabel>
                         <Select onValueChange={field.onChange} value={field.value}>
                           <FormControl>
-                            <SelectTrigger className="bg-white border-gray-300 text-gray-800">
+                            <SelectTrigger className={selectTriggerClass}>
                               <SelectValue placeholder={isLoadingCountries ? 'Loading...' : 'Select country'} />
                             </SelectTrigger>
                           </FormControl>
@@ -663,7 +665,7 @@ export default function SignUpPage() {
                             ))}
                           </SelectContent>
                         </Select>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -673,15 +675,15 @@ export default function SignUpPage() {
                     name="address1"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Address Line 1 *</FormLabel>
+                        <FormLabel className="text-slate-700">Address Line 1 *</FormLabel>
                         <FormControl>
                           <Input
                             placeholder="123 Main Street"
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -691,15 +693,15 @@ export default function SignUpPage() {
                     name="address2"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Address Line 2</FormLabel>
+                        <FormLabel className="text-slate-700">Address Line 2</FormLabel>
                         <FormControl>
                           <Input
                             placeholder="Apt, Suite, Unit (optional)"
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -711,15 +713,15 @@ export default function SignUpPage() {
                       name="city"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-gray-700">City *</FormLabel>
+                          <FormLabel className="text-slate-700">City *</FormLabel>
                           <FormControl>
                             <Input
                               placeholder="Dallas"
-                              className="bg-white border-gray-300 text-gray-800"
+                              className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                               {...field}
                             />
                           </FormControl>
-                          <FormMessage />
+                          <FormMessage className="text-red-700" />
                         </FormItem>
                       )}
                     />
@@ -729,7 +731,7 @@ export default function SignUpPage() {
                       name="stateTerritory"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-gray-700">State/Province *</FormLabel>
+                          <FormLabel className="text-slate-700">State/Province *</FormLabel>
                           {/* Show dropdown if regions available, otherwise show text input */}
                           {regions.length > 0 && !isOtherCountry ? (
                             <Select
@@ -738,7 +740,7 @@ export default function SignUpPage() {
                               disabled={!watchCountry || isLoadingRegions}
                             >
                               <FormControl>
-                                <SelectTrigger className="bg-white border-gray-300 text-gray-800">
+                                <SelectTrigger className={selectTriggerClass}>
                                   <SelectValue placeholder={
                                     !watchCountry
                                       ? 'Select country first'
@@ -760,13 +762,13 @@ export default function SignUpPage() {
                             <FormControl>
                               <Input
                                 placeholder={isLoadingRegions ? 'Loading...' : 'Enter state/province'}
-                                className="bg-white border-gray-300 text-gray-800"
+                                className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                                 disabled={!watchCountry || isLoadingRegions}
                                 {...field}
                               />
                             </FormControl>
                           )}
-                          <FormMessage />
+                          <FormMessage className="text-red-700" />
                         </FormItem>
                       )}
                     />
@@ -777,15 +779,15 @@ export default function SignUpPage() {
                     name="zipCode"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">ZIP Code</FormLabel>
+                        <FormLabel className="text-slate-700">ZIP Code</FormLabel>
                         <FormControl>
                           <Input
                             placeholder="75201"
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -795,7 +797,7 @@ export default function SignUpPage() {
                     name="market"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Market *</FormLabel>
+                        <FormLabel className="text-slate-700">Market *</FormLabel>
                         {/* Show dropdown if markets available, otherwise show text input */}
                         {markets.length > 0 && !isOtherCountry ? (
                           <>
@@ -809,7 +811,7 @@ export default function SignUpPage() {
                               disabled={!watchCountry || isLoadingMarkets}
                             >
                               <FormControl>
-                                <SelectTrigger className="bg-white border-gray-300 text-gray-800">
+                                <SelectTrigger className={selectTriggerClass}>
                                   <SelectValue placeholder={
                                     !watchCountry
                                       ? 'Select country first'
@@ -832,11 +834,11 @@ export default function SignUpPage() {
                               <div className="mt-2">
                                 <Input
                                   placeholder="Enter your market name (e.g., Timbuktu)"
-                                  className="bg-white border-gray-300 text-gray-800"
+                                  className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                                   value={customMarket}
                                   onChange={(e) => setCustomMarket(e.target.value)}
                                 />
-                                <FormDescription className="text-gray-500 text-xs mt-1">
+                                <FormDescription className="text-slate-600 text-xs mt-1">
                                   Your market will be added to our database
                                 </FormDescription>
                               </div>
@@ -847,17 +849,17 @@ export default function SignUpPage() {
                             <FormControl>
                               <Input
                                 placeholder={isLoadingMarkets ? 'Loading...' : 'Enter your market (e.g., Dallas-Fort Worth)'}
-                                className="bg-white border-gray-300 text-gray-800"
+                                className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                                 disabled={!watchCountry || isLoadingMarkets}
                                 {...field}
                               />
                             </FormControl>
-                            <FormDescription className="text-gray-500 text-xs">
+                            <FormDescription className="text-slate-600 text-xs">
                               Enter the city/metro area where you primarily drive
                             </FormDescription>
                           </>
                         )}
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -872,13 +874,13 @@ export default function SignUpPage() {
                     name="vehicleYear"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Year *</FormLabel>
+                        <FormLabel className="text-slate-700">Year *</FormLabel>
                         <Select
                           onValueChange={(val) => field.onChange(parseInt(val))}
                           defaultValue={field.value?.toString()}
                         >
                           <FormControl>
-                            <SelectTrigger className="bg-white border-gray-300 text-gray-800">
+                            <SelectTrigger className={selectTriggerClass}>
                               <SelectValue placeholder="Select year" />
                             </SelectTrigger>
                           </FormControl>
@@ -890,7 +892,7 @@ export default function SignUpPage() {
                             ))}
                           </SelectContent>
                         </Select>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -900,15 +902,15 @@ export default function SignUpPage() {
                     name="vehicleMake"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Make *</FormLabel>
+                        <FormLabel className="text-slate-700">Make *</FormLabel>
                         <FormControl>
                           <Input
                             placeholder="e.g., Toyota, Honda, Tesla"
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -918,15 +920,15 @@ export default function SignUpPage() {
                     name="vehicleModel"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Model *</FormLabel>
+                        <FormLabel className="text-slate-700">Model *</FormLabel>
                         <FormControl>
                           <Input
                             placeholder="e.g., Camry, Model 3, Accord"
-                            className="bg-white border-gray-300 text-gray-800"
+                            className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -936,13 +938,13 @@ export default function SignUpPage() {
                     name="seatbelts"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-gray-700">Number of Seatbelts *</FormLabel>
+                        <FormLabel className="text-slate-700">Number of Seatbelts *</FormLabel>
                         <Select
                           onValueChange={(val) => field.onChange(parseInt(val))}
                           defaultValue={field.value?.toString()}
                         >
                           <FormControl>
-                            <SelectTrigger className="bg-white border-gray-300 text-gray-800">
+                            <SelectTrigger className={selectTriggerClass}>
                               <SelectValue placeholder="Select seatbelt count" />
                             </SelectTrigger>
                           </FormControl>
@@ -954,7 +956,7 @@ export default function SignUpPage() {
                             ))}
                           </SelectContent>
                         </Select>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -966,8 +968,8 @@ export default function SignUpPage() {
                 <>
                   {/* Platforms Section */}
                   <div>
-                    <FormLabel className="text-gray-700">Which platforms do you drive for? *</FormLabel>
-                    <p className="text-xs text-gray-500 mt-1 mb-3">
+                    <FormLabel className="text-slate-700">Which platforms do you drive for? *</FormLabel>
+                    <p className="text-xs text-slate-600 mt-1 mb-3">
                       Select all that apply
                     </p>
                     <div className="grid grid-cols-2 gap-2">
@@ -979,7 +981,7 @@ export default function SignUpPage() {
                       ].map((platform) => (
                         <div
                           key={platform.id}
-                          className="flex items-center space-x-2 p-2 rounded-lg hover:bg-gray-50 transition-colors"
+                          className="flex items-center space-x-2 p-2 rounded-lg hover:bg-slate-50 transition-colors"
                         >
                           <Checkbox
                             id={platform.id}
@@ -988,7 +990,7 @@ export default function SignUpPage() {
                           />
                           <label
                             htmlFor={platform.id}
-                            className="text-sm text-gray-700 cursor-pointer"
+                            className="text-sm text-slate-700 cursor-pointer"
                           >
                             {platform.label}
                           </label>
@@ -996,16 +998,16 @@ export default function SignUpPage() {
                       ))}
                     </div>
                     {form.formState.errors.ridesharePlatforms && (
-                      <p className="text-sm text-red-500 mt-1">
+                      <p className="text-sm text-red-700 mt-1">
                         {form.formState.errors.ridesharePlatforms.message}
                       </p>
                     )}
                   </div>
 
                   {/* Vehicle Class Section */}
-                  <div className="bg-gray-50 rounded-lg p-4">
-                    <FormLabel className="text-gray-700">Vehicle Class</FormLabel>
-                    <p className="text-xs text-gray-500 mt-1 mb-3">
+                  <div className="bg-slate-50 rounded-lg p-4">
+                    <FormLabel className="text-slate-700">Vehicle Class</FormLabel>
+                    <p className="text-xs text-slate-600 mt-1 mb-3">
                       What type of vehicle do you drive? Select all that apply.
                     </p>
                     <div className="grid grid-cols-2 gap-2">
@@ -1022,13 +1024,13 @@ export default function SignUpPage() {
                           control={form.control}
                           name={name as keyof SignUpFormData}
                           render={({ field }) => (
-                            <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-gray-100 transition-colors">
+                            <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-slate-100 transition-colors">
                               <Checkbox
                                 id={name}
                                 checked={field.value as boolean}
                                 onCheckedChange={field.onChange}
                               />
-                              <label htmlFor={name} className="text-sm text-gray-700 cursor-pointer">
+                              <label htmlFor={name} className="text-sm text-slate-700 cursor-pointer">
                                 {label}
                               </label>
                             </div>
@@ -1039,9 +1041,9 @@ export default function SignUpPage() {
                   </div>
 
                   {/* Vehicle Attributes Section */}
-                  <div className="bg-gray-50 rounded-lg p-4">
-                    <FormLabel className="text-gray-700">Vehicle Features</FormLabel>
-                    <p className="text-xs text-gray-500 mt-1 mb-3">
+                  <div className="bg-slate-50 rounded-lg p-4">
+                    <FormLabel className="text-slate-700">Vehicle Features</FormLabel>
+                    <p className="text-xs text-slate-600 mt-1 mb-3">
                       Special features of your vehicle
                     </p>
                     <div className="grid grid-cols-2 gap-2">
@@ -1057,13 +1059,13 @@ export default function SignUpPage() {
                           control={form.control}
                           name={name as keyof SignUpFormData}
                           render={({ field }) => (
-                            <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-gray-100 transition-colors">
+                            <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-slate-100 transition-colors">
                               <Checkbox
                                 id={name}
                                 checked={field.value as boolean}
                                 onCheckedChange={field.onChange}
                               />
-                              <label htmlFor={name} className="text-sm text-gray-700 cursor-pointer">
+                              <label htmlFor={name} className="text-sm text-slate-700 cursor-pointer">
                                 {label}
                               </label>
                             </div>
@@ -1074,9 +1076,9 @@ export default function SignUpPage() {
                   </div>
 
                   {/* Service Preferences Section */}
-                  <div className="bg-gray-50 rounded-lg p-4">
-                    <FormLabel className="text-gray-700">Service Preferences</FormLabel>
-                    <p className="text-xs text-gray-500 mt-1 mb-3">
+                  <div className="bg-slate-50 rounded-lg p-4">
+                    <FormLabel className="text-slate-700">Service Preferences</FormLabel>
+                    <p className="text-xs text-slate-600 mt-1 mb-3">
                       Rides you're willing to accept. Unchecked = we'll avoid sending you these.
                     </p>
                     <div className="grid grid-cols-2 gap-2">
@@ -1091,13 +1093,13 @@ export default function SignUpPage() {
                           control={form.control}
                           name={name as keyof SignUpFormData}
                           render={({ field }) => (
-                            <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-gray-100 transition-colors">
+                            <div className="flex items-center space-x-2 p-2 rounded-lg hover:bg-slate-100 transition-colors">
                               <Checkbox
                                 id={name}
                                 checked={field.value as boolean}
                                 onCheckedChange={field.onChange}
                               />
-                              <label htmlFor={name} className="text-sm text-gray-700 cursor-pointer">
+                              <label htmlFor={name} className="text-sm text-slate-700 cursor-pointer">
                                 {label}
                               </label>
                             </div>
@@ -1117,7 +1119,7 @@ export default function SignUpPage() {
                           checked={field.value}
                           onCheckedChange={field.onChange}
                         />
-                        <label htmlFor="marketingOptIn" className="text-sm text-gray-700 cursor-pointer">
+                        <label htmlFor="marketingOptIn" className="text-sm text-slate-700 cursor-pointer">
                           Receive VectoPilot news and updates
                         </label>
                       </div>
@@ -1136,15 +1138,15 @@ export default function SignUpPage() {
                             onCheckedChange={field.onChange}
                             className="mt-0.5"
                           />
-                          <label htmlFor="termsAccepted" className="text-sm text-gray-700 cursor-pointer">
+                          <label htmlFor="termsAccepted" className="text-sm text-slate-700 cursor-pointer">
                             I agree to the{' '}
-                            <Link to="/auth/terms" className="text-blue-600 hover:text-blue-700" target="_blank">
+                            <Link to="/auth/terms" className="text-blue-700 hover:text-blue-800 hover:underline" target="_blank">
                               Terms and Conditions
                             </Link>{' '}
                             *
                           </label>
                         </div>
-                        <FormMessage />
+                        <FormMessage className="text-red-700" />
                       </FormItem>
                     )}
                   />
@@ -1158,7 +1160,7 @@ export default function SignUpPage() {
                     type="button"
                     variant="outline"
                     onClick={prevStep}
-                    className="border-gray-300 text-gray-700 hover:bg-gray-100"
+                    className="border-slate-300 bg-white text-slate-700 hover:bg-blue-50 hover:text-blue-800"
                   >
                     <ArrowLeft className="mr-2 h-4 w-4" />
                     Back
@@ -1171,7 +1173,7 @@ export default function SignUpPage() {
                   <Button
                     type="button"
                     onClick={nextStep}
-                    className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white"
+                    className="bg-gradient-to-br from-blue-600 to-violet-600 hover:from-blue-700 hover:to-violet-700 text-white disabled:bg-none disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-100"
                   >
                     Next
                     <ArrowRight className="ml-2 h-4 w-4" />
@@ -1179,7 +1181,7 @@ export default function SignUpPage() {
                 ) : (
                   <Button
                     type="submit"
-                    className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white"
+                    className="bg-gradient-to-br from-blue-600 to-violet-600 hover:from-blue-700 hover:to-violet-700 text-white disabled:bg-none disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-100"
                     disabled={isLoading}
                   >
                     {isLoading ? (
@@ -1199,9 +1201,9 @@ export default function SignUpPage() {
             </form>
           </Form>
 
-          <div className="mt-6 text-center text-gray-500">
+          <div className="mt-6 text-center text-slate-600">
             <span>Already have an account? </span>
-            <Link to="/auth/sign-in" className="text-blue-600 hover:text-blue-700 font-medium">
+            <Link to="/auth/sign-in" className="text-blue-700 hover:text-blue-800 hover:underline font-medium">
               Sign in
             </Link>
           </div>

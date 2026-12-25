@@ -1,27 +1,31 @@
 # Location services: current source trace
 
-> Source reconciled 2026-09-30 by Codex/Astra against the current location-first
-> workflow. This replaces the April cached-location and
-> market-first timezone flow. Source and tests below define current behavior;
-> their results do not claim a deployment or live Google verification.
+See the [driver session rules](DRIVER_SESSION_RULES.md) for the December 25, 2026 location and Strategy behavior.
 
 Drivers make decisions under time pressure. A wrong location, local date, or
 unmeasured environmental value can send guidance toward the wrong market or
 make an incomplete run appear ready. New location collection therefore requires
 an authenticated live session, a fresh precise GPS observation, and verified
 provider results. Location and Briefing prepare before preference confirmation;
-explicit admission is required when the driver starts Strategy. Saved context
+the first eligible Strategy start is automatic. Saved context
 can be restored for the same live session without another capture.
 
 ## MAIN entry and inputs
 
 [LocationProvider](../../client/src/contexts/location-context-clean.tsx) begins
-first-session collection after the authenticated canonical setup read confirms
+collection for a new signed-in session after the authenticated canonical setup read confirms
 there is no saved or pending context. Required preference setup may still be
-incomplete. Browser geolocation requests
-`enableHighAccuracy: true`, `maximumAge: 0` and a 15-second acquisition timeout;
-the wrapper also bounds acquisition and responds to cancellation.
-[Shared coordinate validation](../../shared/coordinates.js) checks:
+incomplete. Browser geolocation requests `enableHighAccuracy: true`,
+`maximumAge: 0` and a 15-second acquisition timeout. Within one 17-second
+attempt, the [position helper](../../client/src/lib/location/fresh-position.ts)
+can start a temporary watch. If the first reading is coarse, stale or temporarily
+unavailable, an active watch gets one uncached recheck after four seconds in
+case the watch is silent. Without a watch, the app reports the failure and
+allows a manual retry. A permission denial ends the attempt.
+The first acceptable fix wins. Success, denial, cancellation and timeout all
+stop refinement. A permission grant alone says nothing about sensor accuracy.
+
+[Shared coordinate validation](../../shared/coordinates.js) enforces these limits.
 
 - Finite numeric coordinates within latitude ±90 and longitude ±180, including
   valid zero coordinates; complete decimal URL representations are accepted.
@@ -29,9 +33,13 @@ the wrapper also bounds acquisition and responds to cancellation.
 - A GPS observation no older than 30 seconds and no more than five seconds in
   the future at initial capture validation.
 
-Full sensor precision is retained. [coords-key.js](../../server/lib/location/coords-key.js)
-formats six-decimal lookup keys; key precision is not GPS measurement accuracy
-and does not authorize rounding the sensor values.
+Preserve the original numeric coordinates through JSON and the double precision
+snapshot columns. The shared `formatCoordinate` helper pads short values to six
+decimal places and preserves additional measured digits for text transport.
+Only [coords-key.js](../../server/lib/location/coords-key.js) rounds the lookup
+key to six decimal places. Neither padding nor the lookup key changes the
+accuracy reported by the device. Never use a prior observation or an IP-derived
+location as a fresh GPS fix.
 
 The client sends `lat`, `lng`, `accuracy`, `gps_timestamp`, `permission=granted`
 and a UUID `captureId` to `POST /api/location/snapshot`, with authenticated
@@ -48,7 +56,7 @@ Manual retry captures fresh GPS with a new capture identity. This deadline does
 not change the separate progressive Briefing lifecycle or its timing.
 
 [Run setup](../../client/src/contexts/run-setup-context.tsx) separates saving and
-confirming preferences from starting Strategy. Strategy Continue/Refresh calls
+confirming preferences from starting Strategy. Both automatic and explicit starts call
 `POST /api/main-runs/continue` with `expectedSnapshotId`, the canonical saved
 settings/rules revisions and one request identity.
 [Main-run admission](../../server/lib/main-run-admission.js) pins that
@@ -57,21 +65,14 @@ into a new downstream context, retaining original observation timestamps and
 the source generation token. It does not collect new GPS or Briefing.
 
 [GlobalHeader](../../client/src/components/GlobalHeader.tsx) Refresh explicitly
-prepares fresh location and Briefing, then starts Strategy and venues only when
-preferences remain confirmed and canonical. Focus, navigation and same-session
-remount restore or reconcile saved context through reads. An unfinished prior
-capture stays held for manual Refresh; unchanged reads do not clear a local
-permission/ownership hold. Previous displayed context remains during refresh.
-
-October 12 readiness correction: an unfinished server operation differs from a
-completed Briefing whose original preparation response was interrupted or whose
-pending snapshot was restored. A successful complete aggregate for the current
-source triggers a read-only canonical `/api/main-runs/setup` confirmation. The
-aggregate is a signal to reread saved state, not permission to mark context ready.
-Only canonical snapshot/Briefing readiness can update the Strategy button; owner,
-session, permission and settings gates remain in force. This confirmation starts
-no GPS capture, model request or Strategy run. Failed or still-unfinished server
-preparation stays held for explicit retry.
+prepares fresh location and Briefing. Reopening the session, navigation and
+focus read back saved context. A complete aggregate for the current source
+can wake an interrupted preparation and trigger bounded setup reads. The
+canonical setup response must still verify the owner, session, source,
+permission, complete Briefing and valid preferences. An eligible source
+gets one automatic start with its source ID as the request ID. A confirmed
+existing admission is restored. Failed or unfinished captures stay available
+for manual retry. Coach’s independent observations never replace this source.
 
 Compatibility callers may still supply `runId` for the older admitted capture
 path. That path retains its current admission/settings checks and requires the
@@ -138,7 +139,7 @@ coordinates, GPS time and accuracy together. Database publication prevents
 duplicate rows for one capture; it does not provide a distributed lease for
 provider calls before publication. Starting a new capture cancels superseded
 preparatory Briefing work while retaining the separately admitted Strategy
-until explicit replacement.
+until a new admission replaces it.
 
 [`makeCircuit`](../../server/util/circuit.js) resets consecutive failures on
 success, permits one half-open recovery probe, ignores obsolete completions,

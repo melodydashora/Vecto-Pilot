@@ -46,13 +46,13 @@ export function NewsCard({ newsData, isNewsLoading }: NewsCardProps) {
   };
 
   return (
-    <Card className="bg-gradient-to-r from-purple-50 to-pink-50 border-purple-200">
-      <CardHeader
-        className="pb-2 cursor-pointer hover:bg-purple-100/50 transition-colors"
-        onClick={() => setExpandedNews(!expandedNews)}
-      >
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base flex items-center gap-2">
+    <Card className="bg-gradient-to-r text-slate-900 from-purple-50 to-pink-50 border-purple-200">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">
+          <button type="button" aria-label="Rideshare news" aria-expanded={expandedNews}
+            onClick={() => setExpandedNews(value => !value)}
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded text-left focus-visible:outline">
+            <span className="flex items-center gap-2">
             {!news ? (
               <Loader className="w-5 h-5 animate-spin text-purple-600" />
             ) : (
@@ -66,13 +66,14 @@ export function NewsCard({ newsData, isNewsLoading }: NewsCardProps) {
                 )}
               </>
             )}
-          </CardTitle>
+            </span>
           {expandedNews ? (
             <ChevronUp className="w-5 h-5 text-purple-600" />
           ) : (
             <ChevronDown className="w-5 h-5 text-purple-600" />
           )}
-        </div>
+          </button>
+        </CardTitle>
       </CardHeader>
       {expandedNews && (
         <CardContent>
@@ -92,7 +93,7 @@ export function NewsCard({ newsData, isNewsLoading }: NewsCardProps) {
                     <div className="flex-1">
                       <h4 className="font-medium text-gray-800 text-sm">{item.title}</h4>
                       {item.published_date && (
-                        <span className="text-xs text-gray-400">{item.published_date}</span>
+                        <span className="text-xs text-slate-600">{item.published_date}</span>
                       )}
                     </div>
                     <Badge variant="outline" className={getImpactColor(item.impact || 'medium')}>
@@ -101,7 +102,7 @@ export function NewsCard({ newsData, isNewsLoading }: NewsCardProps) {
                   </div>
                   <p className="text-sm text-gray-600 mb-2">{item.summary}</p>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-gray-500">{item.source}</span>
+                    <span className="text-slate-600">{item.source}</span>
                     {item.link && (
                       <a 
                         href={item.link} 
@@ -124,7 +125,7 @@ export function NewsCard({ newsData, isNewsLoading }: NewsCardProps) {
               <span>News couldn't be generated{newsReason ? ` — ${newsReason}` : ''}.</span>
             </div>
           ) : (
-            <p className="text-gray-500 text-sm text-center py-4">
+            <p className="text-slate-600 text-sm text-center py-4">
               {newsReason || 'No rideshare news today'}
             </p>
           )}

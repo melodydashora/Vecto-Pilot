@@ -17,6 +17,12 @@ recent offers and tune settings lets Coach choose supported values and explain t
 tradeoffs. Advice or an offer review alone does not authorize a settings change.
 Coach must not run a second live offer analyzer or silently tune between turns.
 
+## Session behavior
+
+Follow the [driver session rules](DRIVER_SESSION_RULES.md). Coach alone can update its location independently. Its observation ID can change while a reply streams. A verified Strategy copy of the same prepared source keeps the conversation. A different account or source cannot inherit a pending reply.
+
+The main screen keeps the conversation and composer visible. **Details** opens the saved progress summary on request. **Notes** opens the notes panel. The client sends one question per gesture and accepts only a completed stream as the final answer. A provider can fail inside an HTTP 200 stream. [The adapter](../../server/lib/ai/adapters/coach-responses.js) recognizes failed and incomplete events and records only a safe reason. An interrupted or failed exchange stays out of later model history. A driver can edit the question before resending it.
+
 ## Entry points and ownership
 
 Coach can discuss its current observation, original Briefing and Strategy sources,
@@ -49,17 +55,22 @@ entry points, not two executors for one generated action.
 ## Typed or delegated question: full trace
 
 1. [useCoachChat](../../client/src/hooks/coach/useCoachChat.ts) admits one request
-   synchronously, posts message/history/attachments, saved source snapshot/strategy IDs and a separate `coachSnapshotId`,
-   and fences asynchronous results when identity, snapshot or component changes.
+   synchronously, posts message/history/attachments, saved source snapshot/strategy IDs and a separate `coachSnapshotId`.
+   The first saved source can arrive during a reply. Keep that reply with the
+   same signed-in session. A different source or session ends pending work.
+   [Request sizing](../../client/src/utils/coach/requestBody.ts) counts UTF-8 JSON
+   against the 10 MiB body limit. Keep the current question and files intact.
+   Omit older turns from the request as necessary, leaving the transcript alone.
    [useCanonicalVoiceSend](../../client/src/hooks/coach/useCanonicalVoiceSend.ts)
    shares admission for classic microphone input. Live delegation uses
    [askCoachBrain](../../client/src/lib/voice/coachBrain.ts).
 2. `POST /api/chat` checks authentication and request shape before writes/provider
    use. Conversation IDs are UUIDs; histories and attachment arrays are validated.
    Saved source resolution is explicit snapshot ID, then strategy ID resolution.
-   Without an independent Coach observation, the legacy fallback selects the latest
-   owned non-Coach snapshot. An explicit Coach ID is verified separately for owner,
-   live session, purpose and complete source receipts; rejected IDs never fall back.
+   If all IDs are absent, use only the current snapshot pointer for this owner
+   and session. A prior login's location can appear in history. It cannot
+   establish current position. An explicit Coach ID is verified separately for
+   owner, live session, purpose and complete source receipts. Rejected IDs never fall back.
 3. [RideshareCoachDAL.getCompleteContext](../../server/lib/ai/rideshare-coach-dal.js)
    reads saved source branches concurrently: snapshot, Strategy, Briefing, Smart
    Blocks, feedback, venue data and actions. A verified independent Coach row
@@ -235,8 +246,7 @@ The client displays the confirmed result before refreshing canonical saved setup
 Unsaved editor drafts remain intact, and a previous Strategy cannot silently adopt
 the new settings. Valid saved preferences do not require a routine confirmation
 popup; missing settings, dirty drafts and failed readback remain real gates.
-Starting Strategy remains an explicit driver action. The settings action does not
-start a run or trigger another offer analysis.
+The settings action never dispatches a run or analyzes another offer. The main flow independently checks whether a new prepared source is eligible for its first Strategy start.
 
 Replaced wording and the obsolete page-relocation comment are preserved in the
 [dated removal record](removals/2026-10-12-coach-offer-analyzer-tuning.md).

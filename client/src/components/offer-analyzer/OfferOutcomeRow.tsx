@@ -21,6 +21,8 @@ export interface AnalyzedOffer {
   total_miles?: number | null;
   total_minutes?: number | null;
   product_type?: string | null;
+  pickup_address?: string | null;
+  dropoff_address?: string | null;
   created_at?: string | null;
   offer_kind?: 'ride' | 'delivery' | null;
   tip_included?: boolean | null;
@@ -232,32 +234,36 @@ export default function OfferOutcomeRow({ offer, onOutcomeSaved, onDraftChange, 
     }
   };
   return (
-    <div className="rounded-lg border border-gray-200 p-3 space-y-3">
+    <div className="rounded-lg border border-border p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap">
-          <Badge className={parseError ? 'bg-amber-100 text-amber-900 border-transparent' : offer.decision === 'ACCEPT' ? 'bg-green-100 text-green-800 border-transparent' : offer.decision === 'REJECT' ? 'bg-red-100 text-red-800 border-transparent' : 'bg-gray-100 text-gray-600 border-transparent'}>
+          <Badge variant="outline" className={parseError ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 border-transparent' : offer.decision === 'ACCEPT' ? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200 border-transparent' : offer.decision === 'REJECT' ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200 border-transparent' : 'bg-muted text-slate-600 dark:text-slate-300 border-transparent'}>
             {parseError ? 'PARSE ERROR — decide manually' : offer.decision}
           </Badge>
-          {delivery && <Badge className="bg-violet-100 text-violet-800 border-transparent">{/^Delivery Exclusive/.test(offer.product_type ?? '') ? 'Delivery · Exclusive' : 'Delivery'}</Badge>}
-          {delivery && offer.tip_included && <span className="text-[10px] uppercase tracking-wide text-violet-700">tip incl.</span>}
-          {isRemoved && <Badge variant="outline" className="border-amber-400 text-amber-800">Removed from totals</Badge>}
+          {delivery && <Badge variant="outline" className="bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200 border-transparent">{/^Delivery Exclusive/.test(offer.product_type ?? '') ? 'Delivery · Exclusive' : 'Delivery'}</Badge>}
+          {delivery && offer.tip_included && <span className="text-[10px] uppercase tracking-wide text-violet-700 dark:text-violet-300">tip incl.</span>}
+          {isRemoved && <Badge variant="outline" className="border-amber-400 text-amber-800 dark:text-amber-300">Removed from totals</Badge>}
         </div>
-          {localCreatedAt && <time className="text-xs text-gray-500 break-words" dateTime={offer.created_at ?? undefined}>{localCreatedAt} ({localZone.timeZone}{localZone.source === 'GPS' ? '' : ', device timezone'})</time>}
+          {localCreatedAt && <time className="text-xs text-slate-600 dark:text-slate-300 break-words" dateTime={offer.created_at ?? undefined}>{localCreatedAt} ({localZone.timeZone}{localZone.source === 'GPS' ? '' : ', device timezone'})</time>}
       </div>
-      <div className="flex items-baseline gap-2 flex-wrap text-sm text-gray-800">
-        {perMile != null && <span className={`font-semibold tabular-nums ${parseError ? 'line-through text-amber-800' : ''}`}>${perMile.toFixed(2)}/mi</span>}
-        {miles != null && <span className="text-gray-500 tabular-nums">{miles.toFixed(1)} mi{delivery ? ' total' : ''}</span>}
-        {price != null && <span className="text-gray-500 tabular-nums">Offered ${price.toFixed(2)}</span>}
-        {delivery && perHour != null && !parseError && <span className="text-gray-500 tabular-nums">${perHour}/hr offered</span>}
-        {!delivery && offer.product_type && <span className="text-xs text-gray-400">{offer.product_type}</span>}
-        {offer.shortcut_system && <span className="ml-auto text-[10px] font-mono text-gray-400" title="Automation client that sent this offer">{offer.shortcut_system}</span>}
+      <div className="flex items-baseline gap-2 flex-wrap text-sm text-slate-800 dark:text-slate-100">
+        {perMile != null && <span className={`font-semibold tabular-nums ${parseError ? 'line-through text-amber-800 dark:text-amber-300' : ''}`}>${perMile.toFixed(2)}/mi</span>}
+        {miles != null && <span className="text-slate-600 dark:text-slate-300 tabular-nums">{miles.toFixed(1)} mi{delivery ? ' total' : ''}</span>}
+        {price != null && <span className="text-slate-600 dark:text-slate-300 tabular-nums">Offered ${price.toFixed(2)}</span>}
+        {delivery && perHour != null && !parseError && <span className="text-slate-600 dark:text-slate-300 tabular-nums">${perHour}/hr offered</span>}
+        {!delivery && offer.product_type && <span className="text-xs text-slate-600 dark:text-slate-300">{offer.product_type}</span>}
+        {offer.shortcut_system && <span className="ml-auto text-[10px] font-mono text-slate-600 dark:text-slate-300" title="Automation client that sent this offer">{offer.shortcut_system}</span>}
       </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        <dt>Pickup</dt><dd className="min-w-0 break-words">{offer.pickup_address?.trim() || 'Not recorded'}</dd>
+        <dt>Dropoff</dt><dd className="min-w-0 break-words">{offer.dropoff_address?.trim() || 'Not recorded'}</dd>
+      </dl>
       {(isRemoved ? onRestore : onRemove) && (
         <div className="space-y-2">
-          {removalError && <p role="alert" className="text-sm text-red-700">{removalError}</p>}
+          {removalError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{removalError}</p>}
           {confirmRemoval ? (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 space-y-2">
-              <p className="text-sm text-amber-950">Remove this offer from review totals and charts? Its capture and outcome are preserved, and you can restore it later.</p>
+            <div className="rounded-md border border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/50 p-3 space-y-2">
+              <p className="text-sm text-amber-950 dark:text-amber-100">Remove this offer from review totals and charts? Its capture and outcome are preserved, and you can restore it later.</p>
               <div className="flex flex-wrap justify-end gap-2">
                 <Button type="button" size="sm" variant="ghost" disabled={removalPending} onClick={() => setConfirmRemoval(false)}>Keep offer</Button>
                 <Button type="button" size="sm" variant="destructive" disabled={removalPending} onClick={() => void removeOrRestore()}>
@@ -270,7 +276,7 @@ export default function OfferOutcomeRow({ offer, onOutcomeSaved, onDraftChange, 
               {removalPending ? 'Restoring…' : 'Restore offer'}
             </Button>
           ) : (
-            <Button type="button" size="sm" variant="ghost" className="text-gray-600" disabled={removalPending} onClick={() => setConfirmRemoval(true)}>
+            <Button type="button" size="sm" variant="ghost" className="text-slate-600 dark:text-slate-300" disabled={removalPending} onClick={() => setConfirmRemoval(true)}>
               Remove offer
             </Button>
           )}
@@ -279,54 +285,54 @@ export default function OfferOutcomeRow({ offer, onOutcomeSaved, onDraftChange, 
       {!editing && saved.driver_decision ? (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm text-gray-700" role="status">Saved: <strong>{decisionLabel(saved.driver_decision)}</strong>{taken(saved.driver_decision) && (reported(saved) ? ` · $${(offerNumber(saved.total_earned) ?? 0).toFixed(2)} reported earnings` : ' · earnings not recorded')}</p>
+            <p className="text-sm text-slate-700 dark:text-slate-200" role="status">Saved: <strong>{decisionLabel(saved.driver_decision)}</strong>{taken(saved.driver_decision) && (reported(saved) ? ` · $${(offerNumber(saved.total_earned) ?? 0).toFixed(2)} reported earnings` : ' · earnings not recorded')}</p>
             <Button type="button" size="sm" variant="outline" onClick={beginEdit}>Edit</Button>
           </div>
-          {saved.driver_reasoning && <p className="text-xs text-gray-500 whitespace-pre-wrap break-words">{saved.driver_reasoning}</p>}
+          {saved.driver_reasoning && <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap break-words">{saved.driver_reasoning}</p>}
         </div>
       ) : (
         <form className="space-y-3" onSubmit={event => { event.preventDefault(); void save(); }}>
-          {offer.decision_reasoning && <p className="text-xs text-gray-500">{offer.decision_reasoning}</p>}
+          {offer.decision_reasoning && <p className="text-xs text-slate-600 dark:text-slate-300">{offer.decision_reasoning}</p>}
           <div className="space-y-1">
-            <label htmlFor={`${inputPrefix}-decision`} className="text-xs font-medium text-gray-600">What did you do?</label>
+            <label htmlFor={`${inputPrefix}-decision`} className="text-xs font-medium text-slate-600 dark:text-slate-300">What did you do?</label>
             <Select value={draft.decision} onValueChange={choose} disabled={isPosting}>
-              <SelectTrigger id={`${inputPrefix}-decision`} className="bg-white border-gray-300 text-gray-800"><SelectValue placeholder="Choose an outcome" /></SelectTrigger>
+              <SelectTrigger id={`${inputPrefix}-decision`} className="border-slate-300 dark:border-slate-600 text-foreground"><SelectValue placeholder="Choose an outcome" /></SelectTrigger>
               <SelectContent>
                 {!parseError && (offer.decision === 'ACCEPT' || offer.decision === 'REJECT') && <SelectItem value="followed">Followed the call</SelectItem>}
                 {DECISIONS.map(decision => <SelectItem key={decision} value={decision}>{decisionLabel(decision)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
-          {taken(draft.decision) && <div className="rounded-lg bg-gray-50 border border-gray-200 p-3 space-y-2">
-            <p className="text-xs font-medium text-gray-600">What did it pay?</p>
-            <p className="text-xs text-gray-500">The offered amount is a starting value. Confirm or correct what you received before saving; leave unknown amounts blank.</p>
+          {taken(draft.decision) && <div className="rounded-lg bg-slate-50 dark:bg-slate-900 border border-border p-3 space-y-2">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">What did it pay?</p>
+            <p className="text-xs text-slate-600 dark:text-slate-300">The offered amount is a starting value. Confirm or correct what you received before saving; leave unknown amounts blank.</p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {EARNINGS_FIELDS.map(field => <div key={field.key} className="space-y-1">
-                <label htmlFor={`${inputPrefix}-${field.key}`} className="text-xs text-gray-500">{field.label}</label>
+                <label htmlFor={`${inputPrefix}-${field.key}`} className="text-xs text-slate-600 dark:text-slate-300">{field.label}</label>
                 <Input id={`${inputPrefix}-${field.key}`} type="number" inputMode="decimal" step="0.01" min="0" max="10000" placeholder="Unknown" value={draft[field.key]} disabled={isPosting} onChange={event => {
                   const nextDraft = { ...draft, [field.key]: event.target.value };
                   markDirty(nextDraft); setDraft(nextDraft);
-                }} className="bg-white border-gray-300 text-gray-900" />
+                }} className="border-slate-300 dark:border-slate-600 text-foreground" />
               </div>)}
             </div>
-            <p className="text-sm text-gray-600">Entered total: <span className="font-semibold text-gray-900 tabular-nums">${draftTotal.toFixed(2)}</span></p>
+            <p className="text-sm text-slate-600 dark:text-slate-300">Entered total: <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">${draftTotal.toFixed(2)}</span></p>
           </div>}
           {draft.decision && <div className="space-y-1">
-            <label htmlFor={`${inputPrefix}-reason`} className="text-xs text-gray-500">{draft.decision === 'Other' ? 'What happened? (optional)' : 'Note (optional)'}</label>
+            <label htmlFor={`${inputPrefix}-reason`} className="text-xs text-slate-600 dark:text-slate-300">{draft.decision === 'Other' ? 'What happened? (optional)' : 'Note (optional)'}</label>
             <textarea id={`${inputPrefix}-reason`} maxLength={2000} rows={2} value={draft.reasoning} disabled={isPosting} onChange={event => {
               const nextDraft = { ...draft, reasoning: event.target.value };
               markDirty(nextDraft); setDraft(nextDraft);
-            }} className="w-full rounded-md border border-gray-300 bg-white p-2 text-sm text-gray-900" />
-            {draft.decision === 'Other' && <p className="text-xs text-gray-500">Use for an unreadable offer, an app error, or another outcome. It stays separate from accepted and rejected.</p>}
+            }} className="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-background p-2 text-sm text-foreground" />
+            {draft.decision === 'Other' && <p className="text-xs text-slate-600 dark:text-slate-300">Use for an unreadable offer, an app error, or another outcome. It stays separate from accepted and rejected.</p>}
           </div>}
-          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
           {conflict && <Button type="button" variant="outline" size="sm" onClick={() => { setDraft(draftFrom(latestSaved.current)); setExpectedRevision(revision(latestSaved.current)); setConflict(null); setError(''); }}>Load saved version</Button>}
           <div className="flex justify-end gap-2">
             {(saved.driver_decision || dirty) && <Button type="button" variant="ghost" size="sm" disabled={isPosting} onClick={() => {
               setDraft(draftFrom(latestSaved.current)); setExpectedRevision(revision(latestSaved.current));
               setEditing(!latestSaved.current.driver_decision); setError(''); setConflict(null); clearDirty();
             }}>Cancel</Button>}
-            <Button type="submit" size="sm" disabled={isPosting || !draft.decision || !!conflict}>{isPosting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save outcome</Button>
+            <Button type="submit" size="sm" className="bg-blue-600 text-white hover:bg-blue-700" disabled={isPosting || !draft.decision || !!conflict}>{isPosting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save outcome</Button>
           </div>
         </form>
       )}

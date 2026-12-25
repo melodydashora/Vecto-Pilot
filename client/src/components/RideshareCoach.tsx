@@ -4,9 +4,10 @@ import { ReportedMemos } from '@/components/coach/ReportedMemos';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useRef, useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { confirmedHistory } from '@/hooks/useChatPersistence';
 import { Card } from "@/components/ui/card";
-import { MessageSquare, Send, Loader, Zap, Paperclip, X, BookOpen, Pin, Trash2, Edit2, ChevronRight, AlertCircle, Mic, MicOff, Volume2, VolumeX, FileText, FolderOpen, Camera } from "lucide-react";
+import { Navigation, Send, Loader, Square, Paperclip, X, BookOpen, Pin, Trash2, Edit2, ChevronRight, Clock3, ListChecks, AudioLines, AlertCircle, Mic, MicOff, Volume2, VolumeX, FileText, FolderOpen, Camera } from "lucide-react";
 import { useCoachChat } from "@/hooks/coach/useCoachChat";
 import { useCoachAudioState, type CoachPlaybackSpeed } from "@/hooks/coach/useCoachAudioState";
 import { useStreamingReadAloud } from "@/hooks/coach/useStreamingReadAloud";
@@ -82,7 +83,9 @@ interface SnapshotData {
 
 interface RideshareCoachProps {
   userId: string;
+  sessionId?: string;
   snapshotId?: string;
+  threadSnapshotId?: string;
   coachSnapshotId?: string;
   strategyId?: string;
   strategy?: string;
@@ -95,7 +98,9 @@ interface RideshareCoachProps {
 
 export default function RideshareCoach({
   userId,
+  sessionId,
   snapshotId,
+  threadSnapshotId = snapshotId,
   coachSnapshotId,
   strategyId,
   strategy: _strategy,
@@ -146,34 +151,6 @@ export default function RideshareCoach({
   // bare sentViaVoiceRef whose flag survived failed voice sends and leaked speech into the
   // next typed reply with read-aloud OFF.
   const voiceGateRef = useRef(createVoiceTurnGate());
-  // 2026-09-11: typed and spoken sends share admission before React can render
-  // isStreaming. A refused turn retains its draft, and old teardown cannot
-  // release a newer turn after the authenticated user/snapshot changes.
-  const activeSendRef = useRef<symbol | null>(null);
-  const coachScopeRef = useRef<{ userId: string; snapshotId?: string } | null>(null);
-  const pendingCoachTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
-  useEffect(() => {
-    coachScopeRef.current = { userId, snapshotId };
-    return () => {
-      coachScopeRef.current = null;
-      activeSendRef.current = null;
-      voiceGateRef.current = createVoiceTurnGate();
-      latestTranscriptRef.current = '';
-      pendingCoachTimersRef.current.forEach(timer => clearTimeout(timer));
-      pendingCoachTimersRef.current.clear();
-      // Cancel future sends/mic starts; already-authorized TTS keeps playing
-      // during ordinary navigation, as requested by Melody (2026-05-04).
-    };
-  }, [userId, snapshotId]);
-  const scheduleCoachTask = useCallback((task: () => void, delay: number) => {
-    const scope = coachScopeRef.current;
-    if (!scope) return;
-    const timer = setTimeout(() => {
-      pendingCoachTimersRef.current.delete(timer);
-      if (coachScopeRef.current === scope) task();
-    }, delay);
-    pendingCoachTimersRef.current.add(timer);
-  }, []);
   // 2026-05-04 (COACH-V1): once-per-session guards for the stop-phrase effects
   // (transcript changes per recognition tick; without these the effects re-fire).
   const stopAndOutputFiredRef = useRef(false);
@@ -196,7 +173,9 @@ export default function RideshareCoach({
     clearTranscript();
   }, [userId, streaming, stopMic, clearTranscript]);
 
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState('');
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const stickToLatest = useRef(true);
 
   // Attachment popover + camera modal state.
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
@@ -213,6 +192,7 @@ export default function RideshareCoach({
   const [notes, setNotes] = useState<UserNote[]>([]);
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesLoading, setNotesLoading] = useState(false);
+  const [notesError, setNotesError] = useState(false);
   const [memoRevision, setMemoRevision] = useState(0);
   const [editingNote, setEditingNote] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
@@ -237,17 +217,18 @@ export default function RideshareCoach({
   const fetchNotes = useCallback(async () => {
     setMemoRevision(value => value + 1);
     setNotesLoading(true);
+    setNotesError(false);
     try {
       const token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
       const res = await fetch(API_ROUTES.COACH.NOTES_WITH_PARAMS, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      if (res.ok) {
-        const data = await res.json();
-        setNotes(data.notes || []);
-      }
-    } catch (err) {
-      console.error('[RideshareCoach] Failed to fetch notes:', err);
+      if (!res.ok) throw new Error('Notes unavailable');
+      const data = await res.json();
+      if (!Array.isArray(data.notes)) throw new Error('Invalid notes');
+      setNotes(data.notes);
+    } catch {
+      setNotesError(true);
     } finally {
       setNotesLoading(false);
     }
@@ -313,8 +294,10 @@ export default function RideshareCoach({
   // input field state, audio state (until step 4), and notes panel state.
   const {
     messages: msgs,
+    threadIdentity,
     setMessages: _setMsgs,
     isStreaming,
+    abort,
     send,
     validationErrors,
     attachments,
@@ -328,7 +311,9 @@ export default function RideshareCoach({
     messagesEndRef,
   } = useCoachChat({
     userId,
+    sessionId,
     snapshotId,
+    threadSnapshotId,
     coachSnapshotId,
     strategyId,
     snapshot,
@@ -342,6 +327,35 @@ export default function RideshareCoach({
     conversationIdRef: voice.conversationIdRef,
   });
 
+  // 2026-09-11: typed and spoken sends share admission before React can render
+  // isStreaming. A refused turn retains its draft, and old teardown cannot
+  // release a newer turn after the authenticated user/snapshot changes.
+  const activeSendRef = useRef<symbol | null>(null);
+  const coachScopeRef = useRef<symbol | null>(null);
+  const pendingCoachTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    coachScopeRef.current = threadIdentity;
+    return () => {
+      coachScopeRef.current = null;
+      activeSendRef.current = null;
+      voiceGateRef.current = createVoiceTurnGate();
+      latestTranscriptRef.current = '';
+      pendingCoachTimersRef.current.forEach(timer => clearTimeout(timer));
+      pendingCoachTimersRef.current.clear();
+      // Cancel future sends/mic starts; already-authorized TTS keeps playing
+      // during ordinary navigation, as requested by Melody (2026-05-04).
+    };
+  }, [threadIdentity]);
+  const scheduleCoachTask = useCallback((task: () => void, delay: number) => {
+    const scope = coachScopeRef.current;
+    if (!scope) return;
+    const timer = setTimeout(() => {
+      pendingCoachTimersRef.current.delete(timer);
+      if (coachScopeRef.current === scope) task();
+    }, delay);
+    pendingCoachTimersRef.current.add(timer);
+  }, []);
+
   const sendCanonicalVoice = useCanonicalVoiceSend(send, () => {
     voiceGateRef.current.arm();
     latestTranscriptRef.current = '';
@@ -353,7 +367,7 @@ export default function RideshareCoach({
   });
   const admitCoachTurn = useCallback(async (operation: () => Promise<boolean>) => {
     const scope = coachScopeRef.current;
-    if (!scope || scope.userId !== userId || scope.snapshotId !== snapshotId || isStreaming || activeSendRef.current) return false;
+    if (!scope || scope !== threadIdentity || isStreaming || activeSendRef.current) return false;
     const turn = Symbol('coach-turn');
     activeSendRef.current = turn;
     try {
@@ -361,20 +375,24 @@ export default function RideshareCoach({
     } finally {
       if (activeSendRef.current === turn) activeSendRef.current = null;
     }
-  }, [userId, snapshotId, isStreaming]);
+  }, [threadIdentity, isStreaming]);
   const sendVoiceTurn = useCallback((text: string) => {
     if (!text.trim()) return Promise.resolve(false);
     // Check the shared gate BEFORE canonical voice admission clears transcript.
     return admitCoachTurn(() => sendCanonicalVoice(text));
   }, [admitCoachTurn, sendCanonicalVoice]);
   const sendTypedTurn = useCallback((text: string) => {
-    if (!text && attachments.length === 0) return Promise.resolve(false);
+    if (compressingFiles.size || (!text && attachments.length === 0)) return Promise.resolve(false);
     return admitCoachTurn(async () => {
-      setInput('');
-      await send(text);
-      return true;
+      let accepted = false;
+      await send(text, undefined, () => {
+        accepted = true;
+        stickToLatest.current = true;
+        setInput('');
+      });
+      return accepted;
     });
-  }, [admitCoachTurn, attachments.length, send]);
+  }, [admitCoachTurn, attachments.length, compressingFiles.size, send]);
 
   // Committed voice turns become normal thread messages (persisted via
   // useChatPersistence like everything else). Render-time ref assignment —
@@ -390,7 +408,7 @@ export default function RideshareCoach({
   // link messages from useVoiceSession's extractLinksMessage (duplicates of
   // already-spoken content), and empty placeholders (the streaming assistant
   // stub commits as '' until deltas arrive).
-  threadTailRef.current = msgs
+  threadTailRef.current = confirmedHistory(msgs)
     .filter((m) =>
       !(m.attachments && m.attachments.length > 0) &&
       !m.content.startsWith('🔗') &&
@@ -398,14 +416,16 @@ export default function RideshareCoach({
     )
     .map((m) => ({ role: m.role, content: m.content }));
 
-  // 2026-08-14 (unified voice thread): keep the growing interim transcript
-  // line in view, same as streamed message deltas. voice.checking joins the
-  // trigger list — the "checking…" line renders in the same slot.
+  // Scroll the transcript only. Leave the viewport and any older messages
+  // the driver is reading in place as new text and captions arrive.
   useEffect(() => {
-    if (voice.interimUser || voice.interimModel || voice.checking) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [voice.interimUser, voice.interimModel, voice.checking, messagesEndRef]);
+    const panel = messagesEndRef.current?.parentElement;
+    if (!panel) return;
+    if (!msgs.length && !voice.interimUser && !voice.interimModel && !voice.checking) {
+      stickToLatest.current = true;
+      panel.scrollTop = 0;
+    } else if (stickToLatest.current) panel.scrollTop = panel.scrollHeight;
+  }, [msgs, voice.interimUser, voice.interimModel, voice.checking, messagesEndRef]);
 
   const handleOpenCamera = useCallback(() => {
     setAttachMenuOpen(false);
@@ -742,13 +762,21 @@ export default function RideshareCoach({
   }, [input, sendTypedTurn]);
 
   const suggestedQuestions = [
-    "Where should I go right now?",
-    "What's happening in my area?",
-    "Let's just chat",
+    { question: 'Where should I go right now?', icon: Navigation },
+    { question: 'What’s happening in the next hour?', icon: Clock3 },
+    { question: 'How did my recent offers compare?', icon: ListChecks },
   ];
+  const restoreQuestion = (index: number) => {
+    const question = msgs[index - 1];
+    if (question?.role !== 'user' || input || attachments.length || isStreaming || compressingFiles.size) return;
+    setInput(question.content === '(uploaded files)' ? '' : question.content);
+    setAttachments(question.attachments || []);
+    _setMsgs(previous => previous.filter((_, i) => i !== index && i !== index - 1));
+    composer.current?.focus();
+  };
 
   return (
-    <Card className="relative flex flex-col h-[580px] border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 overflow-hidden shadow-lg rounded-xl">
+    <Card className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-background shadow-sm dark:border-slate-700">
       {/* 2026-05-04 (COACH-V1): Driver-safety three-state bar — full-width, 80px tall, always at top.
           IDLE (green) → tap starts mic via synchronous user gesture (mobile-safe bootstrap).
           LISTENING (blue) → tap stops mic and sends captured speech.
@@ -763,41 +791,32 @@ export default function RideshareCoach({
           onMicToggle={handleMicToggle}
         />
       )}
-      {/* Clean Header with Notes Button */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-blue-600 to-indigo-600 text-white">
-        <div className="flex items-center justify-center h-8 w-8 rounded-full bg-white/20">
-          <Zap className="h-4 w-4" />
-        </div>
-        <div className="flex-1">
-          <h3 className="font-semibold text-sm">Coach</h3>
-          {/* 2026-08-14 (Melody): NO model names in the UI — the old
-              "Powered by Gemini 3 Pro" tagline leaked a dev-pin detail and
-              goes stale the moment the registry swaps models. */}
-          <p className="text-xs text-white/80">Your AI co-pilot · AI-generated voice</p>
-        </div>
-        {/* One Coach with a voice preference. Changing voices reconnects an
-            active session and preserves the driver's microphone pause. */}
-        {voice.mode !== 'classic' && (
-          <Select
-            value={coachVoiceName}
-            onValueChange={handleVoiceNameChange}
-          >
-            <SelectTrigger
-              className="h-7 w-[130px] border-white/30 bg-white/10 text-white text-xs focus:ring-white/40"
-              data-testid="select-coach-voice"
-              title="Coach voice"
-            >
-              <SelectValue placeholder="Voice" />
+      <div className="flex shrink-0 items-center gap-2 border-b bg-slate-50/90 px-2 py-1.5 dark:bg-slate-900 sm:gap-3 sm:px-4 sm:py-2">
+        {voice.mode !== 'classic' && <>
+          {voice.isLive ? (
+            <Button type="button" variant="destructive" className="h-11 gap-1.5 rounded-xl px-3 text-sm" onClick={voice.stop}
+              data-testid="button-voice-end">
+              <Square aria-hidden className="h-3.5 w-3.5" fill="currentColor" /> End voice
+            </Button>
+          ) : (
+            <Button type="button" className="h-11 gap-1.5 rounded-xl bg-blue-700 px-3 text-sm text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+              onClick={startLiveVoice} disabled={voice.status === 'connecting'} data-testid="button-voice-start">
+              <AudioLines aria-hidden className="h-4 w-4" />{voice.status === 'connecting' ? 'Connecting…' : 'Start voice'}
+            </Button>
+          )}
+          <Select value={coachVoiceName} onValueChange={handleVoiceNameChange}>
+            <SelectTrigger className="h-11 min-w-0 max-w-44 flex-1 gap-1 rounded-xl border-transparent bg-transparent px-1.5 py-0 text-left shadow-none hover:bg-muted [&>span]:line-clamp-none"
+              aria-label="Coach voice" aria-describedby="coach-voice-label" data-testid="select-coach-voice">
+              <span className="min-w-0 flex-1">
+                <span id="coach-voice-label" className="block truncate text-xs text-slate-600 dark:text-slate-300">AI<span className="max-[419px]:sr-only">-generated</span> voice</span>
+                <span className="block truncate text-sm font-medium"><SelectValue placeholder="Voice" /></span>
+              </span>
             </SelectTrigger>
             <SelectContent>
-              {COACH_LIVE_VOICES.map((v) => (
-                <SelectItem key={v.value} value={v.value}>
-                  {v.label}
-                </SelectItem>
-              ))}
+              {COACH_LIVE_VOICES.map(v => <SelectItem key={v.value} value={v.value}>{v.label}</SelectItem>)}
             </SelectContent>
           </Select>
-        )}
+        </>}
         {/* 2026-04-13: Voice Output Toggle. 2026-08-14: classic-only — these
             controls configure the classic TTS pipeline, which is suppressed
             entirely while a live engine is selected (live mouth owns audio). */}
@@ -811,7 +830,7 @@ export default function RideshareCoach({
           }}
           size="sm"
           variant="ghost"
-          className="text-white hover:bg-white/20"
+          className="h-11 w-11 rounded-xl"
           title={readAloudEnabled ? 'Mute coach voice' : 'Enable coach voice'}
           data-testid="button-voice-toggle"
         >
@@ -822,25 +841,21 @@ export default function RideshareCoach({
             Browser timestretch preserves pitch up to ~2× cleanly for speech. */}
         {voice.mode === 'classic' && readAloudEnabled && (
           <div
-            className="flex items-center gap-0.5 bg-white/10 rounded-full px-1 py-0.5"
+            className="flex items-center gap-0.5 rounded-full bg-muted px-1 py-0.5"
             data-testid="speed-selector"
             role="group"
             aria-label="Playback speed"
           >
-            {/* 2026-04-30: chip polish — text-[10px]→text-xs (AA-readable), px-1.5
-                py-0.5→px-2 py-1 (better hit target + matches sibling Button height),
-                hover:bg-white/10→hover:bg-white/20 (visible against the bg-white/10
-                parent), inactive text-white/70→text-white (passes AA-small contrast). */}
             {SPEED_OPTIONS.map((speed) => (
               <button
                 key={speed}
                 type="button"
                 aria-pressed={playbackSpeed === speed}
                 onClick={() => setPlaybackSpeed(speed)}
-                className={`text-xs px-2 py-1 rounded-full transition ${
+                className={`text-xs px-1.5 py-2 rounded-full transition ${
                   playbackSpeed === speed
-                    ? 'bg-white text-blue-700 font-bold shadow-sm'
-                    : 'text-white hover:bg-white/20'
+                    ? 'bg-blue-700 text-white font-semibold'
+                    : 'hover:bg-background'
                 }`}
                 title={`Playback speed ${speed}×`}
                 data-testid={`button-speed-${speed}`}
@@ -850,67 +865,17 @@ export default function RideshareCoach({
             ))}
           </div>
         )}
-        {/* 2026-01-05: Notes Panel Toggle */}
-        <Button
-          onClick={() => setNotesOpen(!notesOpen)}
-          size="sm"
-          variant="ghost"
-          className="text-white hover:bg-white/20 relative"
-          title="View Coach's Notes About You"
-          data-testid="button-toggle-notes"
-        >
-          <BookOpen className="h-4 w-4" />
-          {notes.length > 0 && (
-            <span className="absolute -top-1 -right-1 h-4 w-4 bg-yellow-400 text-blue-900 rounded-full text-[10px] font-bold flex items-center justify-center">
-              {notes.length > 9 ? '9+' : notes.length}
-            </span>
-          )}
+        <Button type="button" onClick={() => setNotesOpen(true)} variant="ghost" aria-label="Coach notes"
+          className="ml-auto h-11 min-w-11 gap-2 rounded-xl px-2" title="Coach notes" data-testid="button-toggle-notes">
+          <BookOpen className="h-[18px] w-[18px]" aria-hidden /><span className="hidden min-[390px]:inline">Notes</span>
         </Button>
       </div>
-
-      {/* Explicit Start/End owns session creation. Snapshot updates never
-          open a microphone. The large mic button pauses or resumes capture;
-          automatic captions remain distinct from written Coach responses. */}
-      {voice.mode !== 'classic' && (
-        <div className="flex items-center gap-2 px-4 py-1.5 border-b border-gray-200 dark:border-gray-700 bg-slate-50 dark:bg-slate-800/60">
-          <div className={`h-2.5 w-2.5 rounded-full ${
-            voice.status === 'live' ? (voice.micPaused ? 'bg-amber-500' : 'bg-green-500 animate-pulse')
-            : voice.status === 'connecting' ? 'bg-yellow-500 animate-pulse'
-            : voice.status === 'error' ? 'bg-red-500'
-            : 'bg-gray-400'
-          }`} />
-          <span className="text-xs font-medium text-gray-700 dark:text-gray-200 truncate">
-            {voice.status === 'live'
-              ? (voice.micPaused ? 'Paused — say “hey coach” or tap the mic' : 'Live — listening')
-              : voice.status === 'connecting'
-              ? 'Connecting…'
-              : voice.status === 'error'
-              ? (voice.error || 'Session error')
-              : 'Voice off'}
-          </span>
-          <div className="flex-1" />
-          {voice.isLive ? (
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-6 text-xs"
-              // End stays off until another explicit Start voice action.
-              onClick={voice.stop}
-              data-testid="button-voice-end"
-            >
-              End
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              className="h-6 text-xs bg-green-600 hover:bg-green-700 text-white"
-              onClick={startLiveVoice}
-              data-testid="button-voice-start"
-            >
-              Start voice
-            </Button>
-          )}
-        </div>
+      {voice.mode !== 'classic' && (voice.status === 'error' || voice.status === 'live') && (
+        <p role="status" className={`shrink-0 border-b px-3 py-1.5 text-sm ${voice.status === 'error'
+          ? 'text-red-700 dark:text-red-300' : 'text-muted-foreground'}`}>
+          {voice.status === 'error' ? voice.error || 'Voice couldn’t connect. Try again later.'
+            : voice.micPaused ? 'Paused · Tap the mic to resume' : 'Listening…'}
+        </p>
       )}
 
       {/* Validation Errors Banner (classic sends + voice brain calls) */}
@@ -948,30 +913,10 @@ export default function RideshareCoach({
         </div>
       )}
 
-      {/* Notes Panel (Slide-out) */}
-      {notesOpen && (
-        <div className="absolute inset-0 z-50 flex">
-          {/* Backdrop */}
-          <div
-            className="absolute inset-0 bg-black/30"
-            onClick={() => setNotesOpen(false)}
-          />
-          {/* Panel */}
-          <div className="relative ml-auto w-80 max-w-full h-full bg-white dark:bg-slate-900 border-l border-gray-200 dark:border-gray-700 flex flex-col shadow-xl animate-slide-in-right">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-amber-500 to-orange-500 text-white">
-              <div className="flex items-center gap-2">
-                <BookOpen className="h-4 w-4" />
-                <h3 className="font-semibold text-sm">Coach's Notes</h3>
-              </div>
-              <Button
-                onClick={() => setNotesOpen(false)}
-                size="sm"
-                variant="ghost"
-                className="text-white hover:bg-white/20"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </div>
+      <Sheet open={notesOpen} onOpenChange={setNotesOpen}>
+        <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-sm">
+          <SheetTitle className="border-b p-4">Coach notes</SheetTitle>
+          <SheetDescription className="sr-only">View personal notes and reported memos.</SheetDescription>
             <Tabs defaultValue="personal" className="flex min-h-0 flex-1 flex-col">
               <TabsList aria-label="Coach notes" className="mx-3 mt-2 grid grid-cols-2">
                 <TabsTrigger value="personal">Personal notes</TabsTrigger>
@@ -983,11 +928,12 @@ export default function RideshareCoach({
               <TabsContent value="personal" className="min-h-0 flex-1 overflow-auto">
                 <p className="px-4 py-2 text-xs text-gray-500 dark:text-gray-400">Things I've learned about you from our chats</p>
             <div className="flex-1 overflow-auto p-3 space-y-2">
+              {notesError && <p role="alert" className="px-2 py-1 text-sm">Couldn’t load notes. <button className="underline" onClick={() => void fetchNotes()}>Retry</button></p>}
               {notesLoading ? (
                 <div className="flex items-center justify-center py-8">
                   <Loader className="h-5 w-5 animate-spin text-amber-500" />
                 </div>
-              ) : notes.length === 0 ? (
+              ) : notes.length === 0 && !notesError ? (
                 <div className="text-center py-8 text-gray-500 dark:text-gray-400">
                   <BookOpen className="h-8 w-8 mx-auto mb-2 opacity-50" />
                   <p className="text-sm">No notes yet</p>
@@ -1073,54 +1019,37 @@ export default function RideshareCoach({
             </div>
               </TabsContent>
             </Tabs>
-          </div>
-        </div>
-      )}
+        </SheetContent>
+      </Sheet>
 
-      {/* Messages Area - Light background for readability */}
-      {/* 2026-04-16: WCAG — role="log" + aria-live for screen reader announcement of new messages */}
-      <div role="log" aria-live="polite" className="flex-1 overflow-auto p-4 space-y-2.5 bg-gray-50 dark:bg-slate-800">
-        {msgs.length === 0 && (
-          <div className="text-center py-8 space-y-4">
-            <div className="inline-flex items-center justify-center h-14 w-14 bg-blue-100 dark:bg-blue-900 rounded-full">
-              <MessageSquare className="h-7 w-7 text-blue-600 dark:text-blue-400" />
-            </div>
-            <div>
-              <h4 className="font-semibold text-gray-900 dark:text-white text-base mb-2">Hey! I'm Your Coach</h4>
-              <p className="text-sm text-gray-600 dark:text-gray-300 max-w-sm mx-auto leading-relaxed">
-                Ask me anything - rideshare strategy, life advice, or just chat. I can search the web too!
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2 justify-center pt-3">
-              {suggestedQuestions.map((q, i) => (
-                <Button
-                  key={i}
-                  variant="outline"
-                  size="sm"
-                  className="text-xs bg-white dark:bg-slate-700 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900 hover:border-blue-400 shadow-sm"
-                  onClick={() => {
-                    setInput(q);
-                    scheduleCoachTask(() => { void sendTypedTurn(q); }, 100);
-                  }}
-                  data-testid={`button-suggested-${i}`}
-                >
-                  {q}
-                </Button>
-              ))}
-            </div>
+      <div role="log" aria-label="Coach conversation" aria-live="polite"
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6"
+        onScroll={event => {
+          const panel = event.currentTarget;
+          stickToLatest.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 96;
+        }}>
+        {msgs.length === 0 && !isListening && !voice.isLive && (
+          <div className="mx-auto flex min-h-full max-w-md flex-col justify-center gap-2 py-2 sm:gap-3 [@media(max-height:600px)]:py-0">
+            <h2 className="mb-1 text-lg font-semibold tracking-tight sm:mb-2 sm:text-2xl [@media(max-height:600px)]:sr-only">What’s next?</h2>
+            {suggestedQuestions.map(({ question, icon: Icon }, i) => (
+              <button key={question} type="button"
+                className="flex min-h-12 items-center gap-3 rounded-xl border bg-card px-3 py-2 text-left text-sm font-medium max-[359px]:gap-2 max-[359px]:px-2 max-[359px]:text-[13px] transition-colors hover:border-blue-400 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-blue-950/40 sm:py-3.5 sm:text-base"
+                onClick={() => {
+                  if (input || attachments.length || compressingFiles.size) { composer.current?.focus(); return; }
+                  void sendTypedTurn(question);
+                }} data-testid={`button-suggested-${i}`}>
+                <Icon aria-hidden className="h-[18px] w-[18px] shrink-0 text-blue-700 dark:text-blue-300" />
+                <span className="flex-1">{question}</span>
+                <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </button>
+            ))}
           </div>
         )}
 
-        {/* 2026-08-14 (unified voice thread, Melody: "the transcript should be
-            as natural as possible... are bubbles necessary?"): the whole
-            conversation — spoken AND typed — renders as one natural transcript
-            ("You:" / "Coach:" lines, the look from the old live strip). Cards
-            appear only for artifacts (uploaded images). Denser than bubbles:
-            more conversation on a 580px card. */}
         {msgs.map((m, i) => (
           <div
             key={i}
-            className="animate-fade-in break-words"
+            className="break-words [overflow-wrap:anywhere]"
             data-testid={`message-${m.role}-${i}`}
           >
             {m.attachments && m.attachments.length > 0 && (
@@ -1145,7 +1074,7 @@ export default function RideshareCoach({
                 )}
               </div>
             )}
-            <p className="text-sm leading-relaxed whitespace-pre-wrap">
+            <p className="whitespace-pre-wrap text-[15px] leading-relaxed sm:text-base">
               <span className={`font-semibold ${m.role === 'user' ? 'text-gray-900 dark:text-white' : 'text-blue-700 dark:text-blue-300'}`}>
                 {m.role === 'user' ? 'You: ' : 'Coach: '}
               </span>
@@ -1164,6 +1093,12 @@ export default function RideshareCoach({
                 )}
               </span>
             </p>
+            {m.delivery === 'failed' && msgs[i - 1]?.role === 'user' && !input && !attachments.length && (
+              <Button type="button" className="mt-1 h-11 rounded-lg" variant="outline"
+                disabled={isStreaming || !!compressingFiles.size} onClick={() => restoreQuestion(i)}>
+                <Edit2 aria-hidden className="mr-2 h-4 w-4" /> Edit message
+              </Button>
+            )}
           </div>
         ))}
         {/* Interim (in-progress) speech — the current line grows in place and
@@ -1200,16 +1135,19 @@ export default function RideshareCoach({
         <div ref={messagesEndRef} />
       </div>
 
+      {isStreaming && <Button size="sm" type="button" variant="outline" className="mb-1 h-10 shrink-0 gap-2 self-center rounded-full"
+        onClick={abort} data-testid="button-stop-reply"><Square className="h-3 w-3" fill="currentColor" />Stop reply</Button>}
+
       {/* Attachments Display */}
       {(attachments.length > 0 || compressingFiles.size > 0) && (
-        <div className="px-4 py-2 bg-blue-50 dark:bg-blue-900/50 border-t border-blue-200 dark:border-blue-800 flex flex-wrap gap-2">
+        <div className="flex max-h-24 shrink-0 flex-wrap gap-2 overflow-auto border-t bg-muted/40 px-3 py-2">
           {attachments.map((file, i) => (
             <div key={i} className="flex items-center gap-1 bg-white dark:bg-slate-700 px-2 py-1 rounded-full text-xs text-gray-700 dark:text-gray-200 border border-blue-200 dark:border-blue-600">
               <Paperclip className="h-3 w-3" />
               <span className="truncate max-w-[100px]">{file.name}</span>
               <button
                 onClick={() => setAttachments(prev => prev.filter((_, idx) => idx !== i))}
-                className="hover:text-red-500"
+                aria-label={`Remove ${file.name}`} className="p-1 hover:text-red-600"
                 data-testid={`button-remove-attachment-${i}`}
               >
                 <X className="h-3 w-3" />
@@ -1219,7 +1157,7 @@ export default function RideshareCoach({
           {Array.from(compressingFiles).map((name) => (
             <div key={`compressing-${name}`} className="flex items-center gap-1 bg-white dark:bg-slate-700 px-2 py-1 rounded-full text-xs text-gray-500 dark:text-gray-400 border border-blue-200 dark:border-blue-600 opacity-70">
               <Loader className="h-3 w-3 animate-spin" />
-              <span className="truncate max-w-[100px]">{name}</span>
+              <span className="truncate max-w-[100px]">{name.slice(name.indexOf('·') + 1)}</span>
             </div>
           ))}
         </div>
@@ -1241,17 +1179,24 @@ export default function RideshareCoach({
         </div>
       )}
 
-      {/* Input Area */}
-      <div className="p-3 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 flex gap-2">
-        <Input
+      <div className="flex shrink-0 items-end gap-1 border-t bg-background p-2 sm:gap-2 sm:p-3">
+        <textarea
+          ref={composer}
           id="coach-chat-message"
           name="coach-chat-message"
-          className="flex-1 rounded-full border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-slate-800 text-gray-900 dark:text-white placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-          placeholder={isListening ? "Listening..." : "Ask anything - rideshare tips, life advice, or just chat..."}
+          aria-label="Message Coach"
+          rows={1}
+          className="max-h-28 min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-base leading-[22px] text-foreground placeholder:text-slate-600 dark:placeholder:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:border-slate-600 dark:bg-slate-900 [field-sizing:content]"
+          placeholder={isListening ? 'Listening…' : 'Ask Coach…'}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !isStreaming && handleSubmit()}
-          disabled={isStreaming || isListening}
+          onChange={event => setInput(event.target.value)}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            if (!event.repeat && !isStreaming && !isListening) handleSubmit();
+          }}
+          enterKeyHint="send"
+          disabled={isListening}
           autoComplete="off"
           data-testid="input-chat-message"
         />
@@ -1298,9 +1243,10 @@ export default function RideshareCoach({
           <PopoverTrigger asChild>
             <Button
               size="icon"
-              className="rounded-full h-10 w-10 bg-gray-500 hover:bg-gray-600 text-white"
+              variant="ghost" aria-label="Add attachment"
+              className="order-first h-11 w-11 shrink-0 rounded-full text-slate-700 dark:text-slate-200"
               title="Attach files, folder, or camera"
-              disabled={isStreaming || isListening}
+              disabled={isStreaming || isListening || compressingFiles.size > 0}
               data-testid="button-attachment-menu"
             >
               <Paperclip className="h-4 w-4" />
@@ -1341,18 +1287,13 @@ export default function RideshareCoach({
           onCapture={(dataUrl) => appendAttachmentFromDataUrl(dataUrl)}
         />
 
-        {/* 2026-04-13: Mic Button — big, prominent, pulses red while listening.
-            2026-08-14 (unified voice thread): mode-aware. Classic keeps the
-            STT toggle (this also FIXES a bug: it used to render un-gated in
-            live modes and could start classic STT against the live session's
-            mic). Live modes: tap-to-talk — start / pause / resume, never
-            automatic. Live modes don't need Web Speech support (WebRTC/WS). */}
+        {/* Live voice only pauses or resumes a session the driver started. */}
         {voice.mode === 'classic' ? (
           micSupported && (
             <Button
               onClick={handleMicToggle}
               size="icon"
-              className={`rounded-full h-10 w-10 text-white transition-colors ${
+              className={`rounded-full h-11 w-11 shrink-0 text-white transition-colors ${
                 isListening
                   ? 'bg-red-500 hover:bg-red-600 animate-pulse'
                   : 'bg-green-600 hover:bg-green-700'
@@ -1365,14 +1306,11 @@ export default function RideshareCoach({
             </Button>
           )
         ) : (
-          // Pause/resume only — rendered while a session is live. No green
-          // start mic (Melody 2026-08-14): sessions start on tab entry, and
-          // restart lives on the strip's Resume voice button.
           voice.isLive && (
             <Button
               onClick={handleVoiceMicTap}
               size="icon"
-              className={`rounded-full h-10 w-10 text-white transition-colors ${
+              className={`rounded-full h-11 w-11 shrink-0 text-white transition-colors ${
                 voice.micPaused
                   ? 'bg-amber-500 hover:bg-amber-600'
                   : 'bg-red-500 hover:bg-red-600 animate-pulse'
@@ -1385,15 +1323,16 @@ export default function RideshareCoach({
           )
         )}
 
-        {/* Send Button */}
         <Button
+          type="button"
           onClick={handleSubmit}
-          disabled={(!input.trim() && !isListening) || isStreaming}
+          disabled={isStreaming || (!input.trim() && !attachments.length) || isListening || !!compressingFiles.size}
           size="icon"
-          className="rounded-full h-10 w-10 bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40"
+          aria-label="Send message"
+          className="h-11 w-11 shrink-0 rounded-full bg-blue-700 text-white hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:opacity-100 dark:bg-blue-600 dark:disabled:bg-slate-700 dark:disabled:text-slate-300"
           data-testid="button-send-message"
         >
-          {isStreaming ? <Loader className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          <Send className="h-[18px] w-[18px]" />
         </Button>
       </div>
     </Card>

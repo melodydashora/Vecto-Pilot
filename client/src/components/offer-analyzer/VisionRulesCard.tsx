@@ -53,10 +53,10 @@ export default function VisionRulesCard({ form }: Props) {
   };
 
   return (
-    <Card className="bg-white border-gray-200 shadow-sm">
+    <Card className="border-blue-100 shadow-md dark:border-slate-700">
       <CardHeader className="pb-4">
         <CardTitle className="flex items-center gap-2 text-lg">
-          <Eye className="h-5 w-5 text-purple-500" />
+          <Eye className="h-5 w-5 text-violet-600 dark:text-violet-400" />
           Vision Rules
         </CardTitle>
         <CardDescription>Judged from the offer screenshot map, not the numbers</CardDescription>
@@ -76,11 +76,11 @@ export default function VisionRulesCard({ form }: Props) {
           help="Don't penalize short trips near commercial hubs (airports, stadiums, malls)."
         />
 
-        <Separator className="bg-gray-200" />
+        <Separator />
 
         <div className="space-y-1">
-          <span className="text-sm font-medium text-gray-700">Notices</span>
-          <p className="text-xs text-gray-500">Mentioned in the spoken response when present — never change the decision.</p>
+          <span className="text-sm font-medium text-slate-700 dark:text-slate-200">Notices</span>
+          <p className="text-xs text-slate-600 dark:text-slate-300">Mentioned in the spoken response when present — never change the decision.</p>
         </div>
 
         {NOTICE_ROWS.map((row) => (

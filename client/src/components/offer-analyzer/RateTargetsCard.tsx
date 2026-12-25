@@ -49,7 +49,7 @@ function TierEditor({ title, tier, onChange }: TierEditorProps) {
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-gray-800">{title}</h3>
+      <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">{title}</h3>
 
       <SliderRow
         label="Floor $/mi"
@@ -109,7 +109,7 @@ function TierEditor({ title, tier, onChange }: TierEditorProps) {
         />
       )}
 
-      <p className="text-xs text-gray-500">{describeTier(tier, maxMin)}</p>
+      <p className="text-xs text-slate-600 dark:text-slate-300">{describeTier(tier, maxMin)}</p>
     </div>
   );
 }
@@ -139,10 +139,10 @@ export default function RateTargetsCard({ form, selectedServices = null }: Props
   };
 
   return (
-    <Card className="bg-white border-gray-200 shadow-sm">
+    <Card className="border-blue-100 shadow-md dark:border-slate-700">
       <CardHeader className="pb-4">
         <CardTitle className="flex items-center gap-2 text-lg">
-          <DollarSign className="h-5 w-5 text-green-500" />
+          <DollarSign className="h-5 w-5 text-green-700 dark:text-green-400" />
           Rate Targets
         </CardTitle>
         <CardDescription>Rate controls for your saved service selection. Services sharing a saved rate group use the same limits.</CardDescription>
@@ -158,13 +158,13 @@ export default function RateTargetsCard({ form, selectedServices = null }: Props
         {groups.map(group => {
           const tier = tiers[group.tier];
           return tier ? <div key={group.tier} className="space-y-4" data-rate-tier={group.tier}>
-            <Separator className="bg-gray-200" />
+            <Separator />
             <TierEditor title={group.label} tier={tier}
               onChange={value => form.setValue(`tiers.${group.tier}`, value, { shouldDirty: true })} />
           </div> : null;
         })}
         {splitGroups.map(({ tier, group }) => <div key={tier} className="space-y-4">
-          <Separator className="bg-gray-200" />
+          <Separator />
           <SwitchRow label={`Separate ${selectedServices === null ? tier === 'comfort' ? 'Comfort' : 'XL' : group!.label} rules`}
             checked={tiers[tier] != null}
             onCheckedChange={on => form.setValue(`tiers.${tier}`, on ? { ...ENABLE_SEEDS[`${tier}_tier`] } : null, { shouldDirty: true })}

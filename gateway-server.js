@@ -220,7 +220,12 @@ process.on('unhandledRejection', (reason, promise) => {
       console.log(`[GATEWAY] ⏸️ Worker not started: ${workerConfig.reason}`);
     }
 
-    // 2026-02-17: Event sync removed from server start — events sync per-snapshot via briefing pipeline
+    // The Briefing transaction queues one follow-up for its completed upstream
+    // generation. Any API instance can resume a lease after a process restart.
+    if (MODE === 'mono') {
+      const { startEventFollowups } = await import('./server/jobs/briefing-event-followups.js');
+      startEventFollowups();
+    }
     // 2026-09-13: Hourly day-end event deactivation (todo #35). Idempotent UPDATE, so it is
     // safe on every instance; gated with the worker only to avoid needless duplicate runs.
     if (workerConfig.shouldStart) {

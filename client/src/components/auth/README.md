@@ -1,4 +1,4 @@
-> **Last Verified:** 2026-10-05 (synthetic client auth and isolated session tests)
+> **Last verified:** 2026-11-25 with browser fixtures and client authentication tests.
 
 # Auth Components (`client/src/components/auth/`)
 
@@ -11,20 +11,17 @@ Authentication-related UI components for protecting routes and managing auth sta
 | File | Purpose |
 |------|---------|
 | `ProtectedRoute.tsx` | Protects private routes while verifying saved sessions |
-| `AuthRedirect.tsx` | Routes the root entry after session verification |
-| `SessionCheck.tsx` | Shared loading and recoverable session-check view |
-| `LoginRecovery.tsx` | Retry or cancel a sign-in whose response was interrupted |
+| `AuthRedirect.tsx` | Routes the root entry to sign-in or Strategy |
+| `LoginRecovery.tsx` | Inline actions for retrying or cancelling a sign-in attempt |
 
 ## ProtectedRoute
 
 A wrapper component that protects routes from unauthorized access.
 
 **Behavior:**
-1. Shows loading spinner while checking auth status
-2. Keeps an interrupted saved-session check on a retry screen; temporary connection failures do not clear the token or saved data
-3. Redirects to `/auth/sign-in` when no authenticated session remains
-4. Saves attempted location for post-login redirect
-5. Renders children if authenticated
+1. Opens `/auth/sign-in` while the driver is signed out or a saved session awaits verification.
+2. Preserves the requested driver route, query and fragment for the return from sign-in.
+3. Renders private children when the driver is authenticated.
 
 **Usage:**
 ```tsx
@@ -46,9 +43,8 @@ import ProtectedRoute from '@/components/auth/ProtectedRoute';
 Handles the root route after checking authentication.
 
 **Behavior:**
-1. Waits for session verification and shares the retry screen after temporary failure
-2. Redirects an authenticated driver to `/co-pilot/strategy`
-3. Redirects a driver without an authenticated session to `/auth/sign-in`
+1. Redirects an authenticated driver to `/co-pilot/strategy`.
+2. Opens `/auth/sign-in` while the driver is signed out or a saved session awaits verification.
 
 **Usage:**
 ```tsx
@@ -73,21 +69,15 @@ inactivity window and two-hour absolute limit; the client does not extend either
 An actual `401` still clears the rejected session. Account transitions fence old
 responses before they can change the new owner's state.
 
-The sign-in page also uses `SessionCheck` after temporary saved-session verification
-failure. Opening a saved sign-in URL in another tab retries the existing session
-instead of offering a replacement login. A separate verified password or Google
-login displays the server's existing-session warning with **Close other sessions
-and sign in**. The action is explicit: ordinary sign-in does not replace another
-live session.
+The form stays visible during saved-session checks, sign-out and password submission.
+After a failed or timed-out check the driver can continue the saved sign-in or
+explicitly sign out of the saved account. The page enables fresh password and
+Google submissions once the previous attempt or session is resolved.
 
-Password replacement resubmits the entered credentials with the conflict's
-session ID and a fresh recovery proof. Editing credentials clears the old
-conflict. Google replacement starts fresh OAuth so Google verifies the account
-again; the consumed authorization code is never reused. The server binds that
-replacement to one-time OAuth state and checks that the targeted session still
-belongs to the verified account. A newer session requires a new warning and
-choice. Passwords are not persisted, and interrupted replacement uses the same
-login recovery flow below. See [authentication](../../../../docs/architecture/AUTH.md)
+One successful password or Google sign-in replaces a session on another device
+immediately. The driver sees no extra confirmation and never needs a second
+Google exchange to close the prior session. The client saves neither passwords
+nor Google authorization codes. See [authentication](../../../../docs/architecture/AUTH.md)
 for session-bound token invalidation and the legacy unbound-token limitation.
 
 If server logout fails, the sign-in page shows **Finish signing out** and offers
@@ -98,13 +88,17 @@ and recovery survives reload and synchronizes across same-origin tabs. Late logo
 responses cannot clear a newer session or newer pending logout. Covered by
 `tests/client/logout-recovery.test.tsx` with synthetic network and storage events.
 
-Interrupted password/Google sign-in keeps a separate durable proof for each
-attempt. `LoginRecovery` offers **Try again** to retrieve the original session
-and **Cancel sign-in** to end that attempt safely. New login is blocked while its
-outcome remains unknown. Recovery keeps original session/JWT clocks and Google
-terms/adoption flags; cancellation survives reload and fences delayed responses.
-The proof is removed only after token storage, a terminal result, or confirmed
-server cancellation. See [authentication](../../../../docs/architecture/AUTH.md).
+After an interrupted sign-in, the browser checks once automatically using
+the saved proof. It also checks on return when one saved attempt needs
+recovery and no account is active. This check never resends a password or
+Google code. It can recover the original live session or end an attempt the
+server never received so the driver can sign in again.
+
+If the server is still processing the request or recovery is unavailable,
+`LoginRecovery` offers **Try again** and **Cancel sign-in**. The browser keeps
+the proof until it stores the token, receives a terminal result or confirms
+cancellation. Recovery preserves the original session and token expiry and
+Google terms and adoption flags. See [authentication](../../../../docs/architecture/AUTH.md).
 
 - **State from:** `../../contexts/auth-context.tsx`
 - **Used by:** `../../routes.tsx`

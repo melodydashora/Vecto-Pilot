@@ -5,9 +5,11 @@ Source review updated November 24, 2026 against [`main` at `22210fa52`](https://
 | Driver task | Starting point | Result |
 |---|---|---|
 | Review conditions before a shift (Market Briefing) | MAIN prepares a location snapshot and runs Briefing for that observation. | The driver can read sections as they arrive. Strategy requires all seven to finish successfully. |
-| Decide where to stage (Shift Strategy Planner) | The driver starts Strategy with prepared context and saved settings. | The Strategist produces guidance. VenuePlanner proposes candidates for place and route verification. |
+| Decide where to stage (Shift Strategy Planner) | Strategy starts once the prepared context and saved settings are ready. | The Strategist produces guidance. VenuePlanner proposes candidates for place and route verification. |
 | Evaluate an incoming offer (Offer Analyzer) | The driver supplies a capture through the browser or a configured phone shortcut. | The driver gets a quick verdict or a **NO DATA** response under the applicable rules. Eligible captures continue to history. [Offer Analyzer](OFFER_ANALYZER.md) |
 | Review a shift or adjust a rule (Coach) | The driver opens Coach or asks a typed or spoken question. | Coach can discuss recent offers and recorded outcomes and can update supported Offer Analyzer settings on request. [Coach](RIDESHARE_COACH.md) |
+
+[Driver session rules](DRIVER_SESSION_RULES.md) govern GPS and the automatic handoff from Briefing to Strategy as of December 25, 2026.
 
 ## Ordered waterfall
 
@@ -34,13 +36,13 @@ flowchart TD
 
 | Driver action | What the app does |
 |---|---|
-| Open the app or return to the page | Restores current context, follows pending work, or prepares the first snapshot and Briefing. Once ready, the context is available for an explicit Strategy start. |
+| Open the app or return to the page | Restores current context, follows pending work, or prepares the first snapshot and Briefing. Start once for a ready source with valid saved setup and no existing admission. Restore an existing run without a new capture. |
 | Choose **Continue** or **Refresh** on the Strategy page | Uses the prepared context. The same action confirms valid saved settings and requests admission. Outstanding edits, saves, or incomplete context hold the request. [Strategy page](../../client/src/pages/co-pilot/StrategyPage.tsx) |
-| Choose **Refresh** in the global header | Requests fresh GPS and Briefing. After a successful refresh, previously confirmed settings allow the same click to request Strategy for the returned snapshot. Otherwise it stops with the refreshed context. [Header](../../client/src/components/GlobalHeader.tsx) |
+| Choose **Refresh** in the global header | Requests fresh GPS and Briefing. The same automatic start rules apply to the new source. [Header](../../client/src/components/GlobalHeader.tsx) |
 
 ```mermaid
 flowchart TD
-  A["Explicit Strategy request"] --> B{"Source, Briefing and settings current?"}
+  A["First eligible source or driver request"] --> B{"Source, Briefing and settings current?"}
   B -->|No| X["Hold request for setup or context"]
   B -->|Yes| C["Pin settings and copy the source snapshot and Briefing"]
   C --> P["Start generation for the admitted run"]
@@ -59,7 +61,7 @@ Server-sent events prompt the client to read saved state. While work is pending,
 
 - [auth-context.tsx](../../client/src/contexts/auth-context.tsx) owns authenticated identity and cross-tab token changes. New identity clears account caches and subscriptions before loading the profile. [session-policy.js](../../server/lib/auth/session-policy.js), [auth middleware](../../server/middleware/auth.js), and [auth routes](../../server/api/auth/auth.js) enforce stored session lifetime and credential changes.
 - [run-setup-context.tsx](../../client/src/contexts/run-setup-context.tsx) loads canonical setup and saved same-session context. An explicit Strategy start uses valid saved preferences and rules without another routine confirmation. [SettingsPage.tsx](../../client/src/pages/co-pilot/SettingsPage.tsx) and user-directed Coach changes save through canonical writers. A committed change retires the prior admission before readback, preserves unsaved drafts and holds admission if readback fails. [RunSetupSummary.tsx](../../client/src/components/co-pilot/RunSetupSummary.tsx) remains available for explicit review or resolving missing/dirty setup. Saving settings does not itself start Strategy.
-- [main-runs.js](../../server/api/strategy/main-runs.js) exposes setup and explicit Continue. When Strategy starts, [main-run-admission.js](../../server/lib/main-run-admission.js) locks the current driver/session, reads canonical profile, one active primary vehicle and a valid ruleset, and verifies expected settings revision, rules version/hash, current run, prepared snapshot and request identity.
+- [main-runs.js](../../server/api/strategy/main-runs.js) exposes setup and a shared Continue endpoint. When Strategy starts, [main-run-admission.js](../../server/lib/main-run-admission.js) locks the current driver/session, reads canonical profile, one active primary vehicle and a valid ruleset, and verifies expected settings revision, rules version/hash, current run, prepared snapshot and request identity.
 - The admitted row pins relevant profile/service/vehicle fields and effective rules into `main_run_admissions.configuration`, plus the prepared snapshot/Briefing source receipt; `users.current_main_run_id` selects the active intent. Repeated request identities replay their original receipt; changed settings, source identity or a different current run conflict. A canceled client request cannot make a late response the current client run.
 - If an admission response is lost, its retry keeps the original request ID and complete expected-revision/run/snapshot body, even when canonical readback reveals the admitted snapshot clone. An edit or changed configuration/source abandons that retry; success consumes it so a later explicit Refresh creates a new intent. A replay with `current:false` reopens the held review instead of installing the old run.
 - The pinned rules establish setup identity. [driver-preferences.js](../../server/lib/driver-preferences.js) projects only the authorized MAIN profile/vehicle context to Strategist/planner. It does not expose Offer Analyzer offer history, live verdicts, or introduce home-radius policy. Null selected services remain service-neutral; eligibility is not selection.
@@ -68,7 +70,9 @@ The additive [MAIN admission migration](../../migrations/20260929_main_run_admis
 
 <a id="2-admitted-run--gps--snapshot"></a>
 
-### 2. GPS preparation and explicit Strategy admission
+<a id="2-gps-preparation-and-explicit-strategy-admission"></a>
+
+### 2. GPS preparation and Strategy admission
 
 [location-context-clean.tsx](../../client/src/contexts/location-context-clean.tsx) captures browser GPS after canonical setup confirms there is no saved or pending context, including while required preference setup remains incomplete. Same-session saved context is restored through reads; active Briefing continues through saved progress without creating another capture. Interrupted capture or failed context displays its cause and preserves received data. A fresh GPS observation uses the separate explicit existing header action. [coordinates.js](../../shared/coordinates.js) validates full coordinate values, observation age and reported accuracy. Six-decimal cache keys are lookup formats, not a measurement of GPS accuracy.
 
@@ -78,7 +82,7 @@ The additive [MAIN admission migration](../../migrations/20260929_main_run_admis
 
 Environmental observation times must identify real instants with an explicit timezone offset. Date-only values, zoneless wall times and impossible calendar dates cannot satisfy freshness. Valid supplied offsets and fractional precision remain in the saved evidence; fetch time does not replace observation time. Google's [Air Quality response contract](https://developers.google.com/maps/documentation/air-quality/reference/rest/v1/currentConditions/lookup) specifies a timestamp with up to nine fractional digits.
 
-The client next posts `{snapshotId}` to `/api/location/news-briefing`, which validates owned current upstream context and runs the shared Briefing aggregator. A final setup GET must confirm ready snapshot/Briefing and matching source/session before the context is eligible for Strategy. Strategy Continue/Refresh sends `expectedSnapshotId` to `/api/main-runs/continue`; admission copies the complete snapshot and Briefing into a new downstream context while preserving original observation timestamps and generation token. It does not re-run GPS or Briefing.
+The client next posts `{snapshotId}` to `/api/location/news-briefing`, which validates owned current upstream context and runs the shared Briefing aggregator. A final setup GET must confirm ready snapshot/Briefing and matching source/session before the context is eligible for Strategy. The first eligible start uses the source snapshot ID as its request ID. A later manual start gets a new request ID. Both send `expectedSnapshotId` to `/api/main-runs/continue`. Admission copies the complete snapshot and Briefing into a new downstream context while preserving original observation timestamps and generation token. It does not re-run GPS or Briefing.
 
 During a pending or failed replacement, the driver can still view earlier guidance. Opening the page again restores the same session's saved context when available.
 
@@ -110,7 +114,7 @@ The Events role retains its pinned model, high reasoning, search grounding and c
 
 [briefing-event-priority.js](../../server/lib/events/briefing-event-priority.js) selects high- or medium-impact events within the established 15-mile straight-line nearby area first, then high-impact wider-market events. Missing impact evidence is not upgraded to medium, and venue capacity does not establish attendance or demand. This selection shapes Briefing context without deleting canonical events. The aggregate reader separates nearby items from major market items; the UI retains genre groups within each and shows nearby groups first. Verified cards remain visible alongside pending or failure notices, including through View Briefing in the inline status notice. The UI adds no Refresh Briefing function and partial visibility never admits Strategy.
 
-Under Melody's October 12 direction, Briefing failure no longer replaces the app with a blocking screen. [BriefingStatusNotice](../../client/src/components/briefing/BriefingStatusNotice.tsx) appears below the header: confirmed pending work gets a slow-work notice after 45 seconds, terminal failure shows its recorded cause without claiming continued research, and exhausted reads report that updates could not be confirmed. View Briefing, Open Coach, preferences, navigation and the existing sign-out control remain available. Only authentication failure retains the blocking session screen. Strategy still requires complete canonical context; these controls do not restart MAIN capture or generation. Opening Coach retains its separate observation lifecycle.
+Under Melody's October 12 direction, Briefing failure no longer replaces the app with a blocking screen. [BriefingStatusNotice](../../client/src/components/briefing/BriefingStatusNotice.tsx) appears below the header outside Coach. Confirmed pending work gets a slow-work notice after 45 seconds, terminal failure shows its recorded cause without claiming continued research, and exhausted reads report that updates could not be confirmed. View Briefing, Open Coach, preferences, navigation and the existing sign-out control remain available. Only authentication failure retains the blocking session screen. Strategy still requires complete canonical context; these controls do not restart MAIN capture or generation. Opening Coach retains its separate observation lifecycle.
 
 An empty seeded airport query establishes unknown coverage, not proof that no airport exists. It therefore cannot masquerade as a successful airport section. Positive catalog coverage outside the seeded areas remains an explicit limit.
 

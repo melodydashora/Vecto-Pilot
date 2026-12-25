@@ -34,10 +34,10 @@ export default function DeliveryCard({ form }: Props) {
     form.setValue('delivery', { ...delivery, ...patch }, { shouldDirty: true });
 
   return (
-    <Card className="bg-white border-gray-200 shadow-sm">
+    <Card className="border-blue-100 shadow-md dark:border-slate-700">
       <CardHeader className="pb-4">
         <CardTitle className="flex items-center gap-2 text-lg">
-          <Package className="h-5 w-5 text-violet-500" />
+          <Package className="h-5 w-5 text-violet-600 dark:text-violet-400" />
           Delivery
         </CardTitle>
         <CardDescription>Food and package offers — judged on the card&apos;s one total line</CardDescription>
@@ -51,7 +51,7 @@ export default function DeliveryCard({ form }: Props) {
         />
 
         {delivery.enabled && (
-          <div className="space-y-4 rounded-lg border border-gray-200 p-3">
+          <div className="space-y-4 rounded-lg border border-border p-3">
             {/* A null floor is a real state (the server skips that gate) — show it as OFF
                 rather than rendering a seed value the engine is not applying. */}
             <SwitchRow
@@ -110,7 +110,7 @@ export default function DeliveryCard({ form }: Props) {
           </div>
         )}
 
-        <p className="text-xs text-gray-500">{describeDelivery(delivery)}</p>
+        <p className="text-xs text-slate-600 dark:text-slate-300">{describeDelivery(delivery)}</p>
       </CardContent>
     </Card>
   );

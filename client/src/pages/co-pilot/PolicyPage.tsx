@@ -28,17 +28,17 @@ export default function PolicyPage() {
       {isPublicAccess ? (
         <button
           onClick={handleBack}
-          className="inline-flex items-center text-blue-500 hover:text-blue-600 mb-6"
+          className="inline-flex items-center text-blue-700 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200 mb-6"
         >
           ← Back
         </button>
       ) : (
-        <Link to="/co-pilot/about" className="inline-flex items-center text-blue-500 hover:text-blue-600 mb-6">
+        <Link to="/co-pilot/about" className="inline-flex items-center text-blue-700 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200 mb-6">
           ← Back to About
         </Link>
       )}
 
-      <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-xl p-6 mb-8 text-white">
+      <div className="bg-gradient-to-br from-blue-600 via-blue-700 to-violet-700 rounded-xl p-6 mb-8 text-white">
         <h1 className="text-2xl font-bold mb-2">Privacy Policy</h1>
         <p className="text-blue-100">Last Updated: September 13, 2026</p>
       </div>
@@ -114,19 +114,19 @@ export default function PolicyPage() {
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-gray-50 dark:bg-gray-700 p-3 rounded-lg">
               <strong>Access</strong>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Request a copy of your data</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">Request a copy of your data</p>
             </div>
             <div className="bg-gray-50 dark:bg-gray-700 p-3 rounded-lg">
               <strong>Correction</strong>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Request data correction</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">Request data correction</p>
             </div>
             <div className="bg-gray-50 dark:bg-gray-700 p-3 rounded-lg">
               <strong>Deletion</strong>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Request data deletion</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">Request data deletion</p>
             </div>
             <div className="bg-gray-50 dark:bg-gray-700 p-3 rounded-lg">
               <strong>Portability</strong>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Request data transfer</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">Request data transfer</p>
             </div>
           </div>
         </section>
@@ -146,7 +146,7 @@ export default function PolicyPage() {
               href="https://policies.google.com/privacy"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-blue-500 hover:text-blue-600 underline"
+              className="text-blue-700 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200 underline"
             >
               Google's Privacy Policy
             </a>. Map, geocoding, weather, traffic, and AI providers process only the data described

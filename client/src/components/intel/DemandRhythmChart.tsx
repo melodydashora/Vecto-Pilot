@@ -143,7 +143,7 @@ export function DemandRhythmChart({
   return (
     <Card className="shadow-lg border-indigo-200 overflow-hidden">
       <CardHeader
-        className="bg-gradient-to-r from-indigo-50 to-purple-50 border-b border-indigo-100 cursor-pointer"
+        className="bg-gradient-to-r from-indigo-50 to-purple-50 text-slate-900 border-b border-indigo-100 cursor-pointer"
         onClick={() => setExpanded(!expanded)}
       >
         <div className="flex items-center justify-between">
@@ -151,14 +151,14 @@ export function DemandRhythmChart({
             <Clock className="w-5 h-5 text-indigo-600" />
             <div>
               <CardTitle className="text-lg">Demand Rhythm</CardTitle>
-              <span className="text-xs text-gray-500 font-normal">
+              <span className="text-xs text-slate-600 font-normal">
                 {city ? `${city} Market` : 'Your Market'} • {archetypeInfo.icon} {archetypeInfo.name}
               </span>
             </div>
           </div>
           <div className="flex items-center gap-2">
             {isPeakDay && (
-              <Badge className="bg-amber-100 text-amber-700 border-amber-200">
+              <Badge variant="outline" className="bg-amber-100 text-amber-800 border-amber-200">
                 🔥 Peak Day
               </Badge>
             )}
@@ -174,7 +174,7 @@ export function DemandRhythmChart({
       {expanded && (
         <CardContent className="p-0">
           {/* Day Selector */}
-          <div className="p-4 bg-white border-b border-gray-100">
+          <div className="p-4 bg-card border-b border-border">
             <div className="flex flex-wrap gap-2">
               {DAYS_OF_WEEK.map((day) => {
                 const isSelected = day === selectedDay;
@@ -188,7 +188,7 @@ export function DemandRhythmChart({
                     className={`relative ${
                       isSelected
                         ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                        : 'hover:bg-indigo-50'
+                        : 'hover:bg-muted'
                     }`}
                   >
                     {day}
@@ -217,13 +217,13 @@ export function DemandRhythmChart({
                   dataKey="hour"
                   tickLine={false}
                   axisLine={false}
-                  tick={{ fontSize: 10, fill: '#64748b' }}
+                  tick={{ fontSize: 10 }}
                   interval={2}
                 />
                 <YAxis
                   tickLine={false}
                   axisLine={false}
-                  tick={{ fontSize: 10, fill: '#64748b' }}
+                  tick={{ fontSize: 10 }}
                   domain={[0, 100]}
                   ticks={[0, 25, 50, 75, 100]}
                 />
@@ -239,7 +239,7 @@ export function DemandRhythmChart({
                             style={{ backgroundColor: getDemandColor(value as number) }}
                           />
                           <span className="font-medium">{getDemandLevel(value as number)}</span>
-                          <span className="text-gray-500">({value}%)</span>
+                          <span className="text-slate-600 dark:text-slate-300">({value}%)</span>
                         </div>
                       )}
                     />
@@ -304,7 +304,7 @@ export function DemandRhythmChart({
                   <h4 className="font-bold text-gray-900">
                     {DAY_LABELS[selectedDay]} Strategy
                   </h4>
-                  <Badge variant="outline" className="text-xs">
+                  <Badge variant="outline" className="text-xs text-slate-700">
                     Peak: {peakHour}
                   </Badge>
                 </div>
@@ -340,7 +340,7 @@ export function DemandRhythmChart({
           </div>
 
           {/* Data Source Indicator */}
-          <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-gray-400 text-center">
+          <div className="px-4 py-2 bg-gray-50 border-t border-gray-100 text-xs text-slate-600 text-center">
             {marketPatterns ? (
               <span>📊 Market-specific data for {city || marketSlug}</span>
             ) : (

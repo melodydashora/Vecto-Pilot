@@ -14,6 +14,10 @@
  * @see docs/plans/CONSOLIDATED_CLEANUP_2026-01-10.md (Issue S-004)
  */
 
+// Also identifies stored venue-only failures from earlier releases. Do not
+// use phase alone as proof that the saved advice is still verifiable.
+export const VENUE_FAILURE_MESSAGE = 'Venue generation failed. Review your saved setup and Continue to try again.';
+
 /**
  * Strategy generation status values
  * @readonly

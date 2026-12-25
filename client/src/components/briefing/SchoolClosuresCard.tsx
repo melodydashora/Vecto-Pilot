@@ -82,10 +82,13 @@ export function SchoolClosuresCard({ schoolClosuresData, isSchoolClosuresLoading
   };
 
   return (
-    <Card className="bg-gradient-to-r from-purple-50 to-blue-50 border-purple-200" data-testid="school-closures-card">
-      <CardHeader className="pb-2 cursor-pointer hover:bg-purple-100/50 transition-colors" onClick={() => setExpandedClosures(!expandedClosures)}>
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base flex items-center gap-2">
+    <Card className="bg-gradient-to-r text-slate-900 from-purple-50 to-blue-50 border-purple-200" data-testid="school-closures-card">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">
+          <button type="button" aria-label="School closures" aria-expanded={expandedClosures}
+            onClick={() => setExpandedClosures(value => !value)}
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded text-left focus-visible:outline">
+            <span className="flex items-center gap-2">
             {!schoolClosuresData ? (
               <Loader className="w-5 h-5 animate-spin text-purple-600" />
             ) : (
@@ -99,9 +102,10 @@ export function SchoolClosuresCard({ schoolClosuresData, isSchoolClosuresLoading
                 )}
               </>
             )}
-          </CardTitle>
+            </span>
           {expandedClosures ? <ChevronUp className="w-4 h-4 text-purple-600" /> : <ChevronDown className="w-4 h-4 text-purple-600" />}
-        </div>
+          </button>
+        </CardTitle>
       </CardHeader>
       {expandedClosures && (
         <CardContent>
@@ -116,7 +120,7 @@ export function SchoolClosuresCard({ schoolClosuresData, isSchoolClosuresLoading
               <span role="status" className="text-gray-600">Loading school closures...</span>
             </div>
           ) : !schoolClosuresData ? (
-            <p role="status" className="text-gray-500 text-sm">Waiting for school closure information…</p>
+            <p role="status" className="text-slate-600 text-sm">Waiting for school closure information…</p>
           ) : !today ? (
             <p role="alert" className="text-sm text-amber-800">School closure dates are unavailable because the location timezone is missing or invalid.</p>
           ) : invalidDates ? (
@@ -167,7 +171,7 @@ export function SchoolClosuresCard({ schoolClosuresData, isSchoolClosuresLoading
               })}
             </div>
           ) : (
-            <p className="text-gray-500 text-sm text-center py-4">
+            <p className="text-slate-600 text-sm text-center py-4">
               {closuresReason || 'No school closures reported for today'}
             </p>
           )}

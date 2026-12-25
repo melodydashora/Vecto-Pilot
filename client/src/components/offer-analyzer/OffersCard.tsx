@@ -164,38 +164,38 @@ function DriverOffersCard({ userId, token, selectedDate, onSelectedDateChange, o
     ? lastRemovedOffer : null;
 
   return (
-    <Card className="bg-white border-gray-200 shadow-sm">
+    <Card className="border-blue-100 shadow-md dark:border-slate-700">
       <CardHeader className="space-y-3 pb-3">
         <CardTitle className="flex items-center gap-2 text-lg">
-          <History className="h-5 w-5 text-indigo-500" /> Daily Offers
+          <History className="h-5 w-5 text-violet-600 dark:text-violet-400" /> Daily Offers
         </CardTitle>
         <CardDescription>Review each capture and record what happened. Saving an outcome does not remove the offer.</CardDescription>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-          <label className="space-y-1 text-sm font-medium text-gray-700" htmlFor="offers-local-date">
+          <label className="space-y-1 text-sm font-medium text-slate-700 dark:text-slate-200" htmlFor="offers-local-date">
             <span>Offer date</span>
             <input id="offers-local-date" type="date" value={activeDate}
               onChange={event => { if (event.target.value) changeDate(event.target.value); }}
-              className="block min-h-10 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-gray-900" />
+              className="block min-h-10 w-full rounded-md border border-slate-300 dark:border-slate-600 bg-background px-3 py-2 text-foreground dark:scheme-dark" />
           </label>
-          <p className="text-xs text-gray-500 sm:max-w-48">
+          <p className="text-xs text-slate-600 dark:text-slate-300 sm:max-w-48">
             <time dateTime={activeDate}>{activeDate}</time>
             <br />{zone.source === 'GPS' ? 'Driver timezone' : 'Device timezone'}: {zone.timeZone}
           </p>
         </div>
-        <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-3 text-center">
-          <p className="text-xs text-gray-600"><strong className="block text-lg text-gray-900">{dayLoaded ? pending.length : '—'}</strong>Needs review</p>
-          <p className="text-xs text-gray-600"><strong className="block text-lg text-gray-900">{dayLoaded ? reviewed.length : '—'}</strong>Reviewed</p>
-          <p className="text-xs text-gray-600"><strong className="block text-lg text-gray-900">{dayLoaded ? `$${knownEarnings.toFixed(2)}` : '—'}</strong>Known earnings ({dayLoaded ? `${earningsRecorded.length}/${accepted.length}` : '—'} reported)</p>
+        <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 dark:bg-slate-900 p-3 text-center">
+          <p className="text-xs text-slate-600 dark:text-slate-300"><strong className="block text-lg text-slate-900 dark:text-slate-100">{dayLoaded ? pending.length : '—'}</strong>Needs review</p>
+          <p className="text-xs text-slate-600 dark:text-slate-300"><strong className="block text-lg text-slate-900 dark:text-slate-100">{dayLoaded ? reviewed.length : '—'}</strong>Reviewed</p>
+          <p className="text-xs text-slate-600 dark:text-slate-300"><strong className="block text-lg text-slate-900 dark:text-slate-100">{dayLoaded ? `$${knownEarnings.toFixed(2)}` : '—'}</strong>Known earnings ({dayLoaded ? `${earningsRecorded.length}/${accepted.length}` : '—'} reported)</p>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {lastRemoved && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+        {lastRemoved && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/50 p-3 text-sm">
           <span>Offer removed from this day’s totals and charts.</span>
           <Button type="button" size="sm" variant="outline" onClick={() => { void changeRemovalState(lastRemoved, 'restore').catch(() => {}); }}>
             <RotateCcw className="mr-1 h-4 w-4" />Undo
           </Button>
         </div>}
-        {removalError && <p role="alert" className="text-sm text-red-700">{removalError}</p>}
+        {removalError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{removalError}</p>}
         <Tabs value={view} onValueChange={(value) => setView(value as typeof view)} className="space-y-3">
           <TabsList aria-label="Daily offer review status" className="grid h-auto w-full grid-cols-3">
             <TabsTrigger value="pending" className="px-1.5 text-xs sm:text-sm">Pending ({dayLoaded ? pending.length : '—'})</TabsTrigger>
@@ -203,15 +203,15 @@ function DriverOffersCard({ userId, token, selectedDate, onSelectedDateChange, o
             <TabsTrigger value="removed" className="px-1.5 text-xs sm:text-sm">Removed ({dayLoaded ? removed.length : '—'})</TabsTrigger>
           </TabsList>
           <TabsContent value={view} forceMount className="mt-0 space-y-3">
-            {isLoading && <div role="status" className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-blue-500" /></div>}
+            {isLoading && <div role="status" className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-blue-600 dark:text-blue-400" /></div>}
             {!isLoading && error && <div className="flex items-center justify-between gap-2">
-              <p role="alert" className="text-sm text-red-700">{data
+              <p role="alert" className="text-sm text-red-700 dark:text-red-300">{data
                 ? 'Could not refresh this day. The displayed list and open drafts are retained.'
                 : error instanceof Error ? error.message : 'Could not load this day’s offers.'}</p>
               <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>Retry</Button>
             </div>}
             {!isLoading && !error && visibleCount === 0 && (
-              <p className="rounded-lg border border-dashed border-gray-300 p-5 text-center text-sm text-gray-500">
+              <p className="rounded-lg border border-dashed border-slate-300 dark:border-slate-600 p-5 text-center text-sm text-slate-600 dark:text-slate-300">
                 {view === 'pending' ? 'No offers yet for this day; none need review.' : view === 'reviewed' ? 'No offers have been reviewed for this day.' : 'No offers have been removed for this day.'}
               </p>
             )}

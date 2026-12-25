@@ -177,6 +177,42 @@ afterEach(async () => {
 });
 
 describe('mounted Coach canonical input and confirmed output', () => {
+  it('preserves composition and line breaks, admits Enter once and never duplicates streamed text', async () => {
+    render(<React.StrictMode><RideshareCoach userId="driver-fixture" snapshotId="snapshot-fixture" /></React.StrictMode>);
+    const field = screen.getByLabelText('Message Coach');
+    prepareTyped('Question');
+    for (const extra of [{ repeat: true }, { shiftKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+      fireEvent.keyDown(field, { key: 'Enter', ...extra });
+    }
+    expect(chats).toHaveLength(0);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.keyDown(field, { key: 'Enter', repeat: true });
+    expect(chats).toHaveLength(1);
+    await act(async () => { chats[0].stream.event({ delta: 'One ' }); });
+    await act(async () => { chats[0].stream.event({ delta: 'answer' }); });
+    expect(screen.getByTestId('message-assistant-1')).toHaveTextContent(/^Coach: One answer$/);
+    await act(async () => { chats[0].stream.event({ done: true }); chats[0].stream.end(); });
+    expect(history().map(m => m.content)).toEqual(['Question', 'One answer']);
+  });
+
+  it('lets a driver recover a failed question without automatically replaying it', async () => {
+    mountCoach();
+    fireEvent.click(screen.getByTestId('button-suggested-0'));
+    await flush();
+    expect(chats).toHaveLength(1);
+    await act(async () => {
+      chats[0].stream.event({ done: true, code: 'coach_unavailable', error: 'Coach is temporarily unavailable.' });
+      chats[0].stream.end();
+    });
+    expect(screen.getByTestId('message-assistant-1')).toHaveTextContent('temporarily unavailable');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    expect(screen.getByLabelText('Message Coach')).toHaveValue('Where should I go right now?');
+    expect(chats).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await finishChat(1, 'Recovered');
+    expect(history().map(m => m.content)).toEqual(['Where should I go right now?', 'Recovered']);
+  });
+
   it('typed settings wait for completion and notify once even when the final event repeats', async () => {
     const onOfferRulesSaved = jest.fn();
     render(<RideshareCoach userId="driver-fixture" snapshotId="snapshot-fixture" onOfferRulesSaved={onOfferRulesSaved} />);

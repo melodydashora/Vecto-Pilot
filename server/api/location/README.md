@@ -30,8 +30,12 @@ GPS processing, geocoding, weather, air quality, and snapshot management.
 ```
 GET  /api/location/resolve        - Geocode coords to city/state/timezone
 POST /api/location/reverse        - Reverse geocode address to coords
-GET  /api/location/ip             - IP-based location (debug/fallback only)
+GET  /api/location/ip             - Retired (410 gps_required)
 ```
+
+Live location requires a fresh device reading even in an embedded preview.
+See the [driver session rules](../../../docs/architecture/DRIVER_SESSION_RULES.md)
+for accuracy limits and the distinction between Coach and Strategy.
 
 ### Weather & Air Quality
 ```

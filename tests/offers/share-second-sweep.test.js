@@ -67,11 +67,12 @@ beforeEach(() => {
 test('verified Share rejection responds before second sweep, then stores and notifies without accepting deep-model dissent', async () => {
   const response = await analyze({ latitude: 0, longitude: 0 });
   expect(response.status).toBe(200);
-  expect(response.body).toMatchObject({ decision: 'REJECT', reason: 'share', voice: 'Reject. Share tier.', personal_rules_verified: true, ruleset_version: 4 });
+  expect(response.body).toMatchObject({ decision: 'REJECT', reason: 'share', per_minute: 0.91, per_mile: 3.13, personal_rules_verified: true, ruleset_version: 4 });
   expect(model).toHaveBeenCalledTimes(1);
   expect(model.mock.calls[0][0]).toBe('OFFER_ANALYZER_DEEP');
   expect(saved).toHaveLength(0); // the deep model is still pending while the phone has its verdict
   expect(transaction).not.toHaveBeenCalled();
+  expect(response.body.voice).toMatch(/^Reject\. Share tier\..*per minute.*per mile/);
   finishDeep({ success: true, model: 'fixture-deep-model', text: JSON.stringify({
     decision: 'ACCEPT', reasoning: 'Synthetic dissent for preservation test', confidence: 0,
     parsed_data: { product_type: 'Share', price: 10 },

@@ -147,11 +147,11 @@ export default function SchedulePage() {
     <div className="max-w-2xl mx-auto px-4 pt-4 pb-24 space-y-5">
       {/* Header */}
       <div className="text-center space-y-2">
-        <div className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-blue-600 text-white rounded-full text-sm font-medium">
+        <div className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-blue-600 to-violet-600 text-white rounded-full text-sm font-medium">
           <Calendar className="w-4 h-4" />
           My Driving Schedule
         </div>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-slate-600 dark:text-slate-300">
           Tap cells to mark when you plan to drive. Saves automatically.
         </p>
       </div>
@@ -163,7 +163,7 @@ export default function SchedulePage() {
           <div className="grid grid-cols-[80px_repeat(7,1fr)] sm:grid-cols-[96px_repeat(7,1fr)] gap-1 mb-1">
             <div /> {/* spacer for shift label column */}
             {DAYS.map(day => (
-              <div key={day.id} className="text-center text-[11px] sm:text-xs font-semibold text-gray-500 py-1">
+              <div key={day.id} className="text-center text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300 py-1">
                 {day.short}
               </div>
             ))}
@@ -179,8 +179,8 @@ export default function SchedulePage() {
               <div className="flex items-center gap-1.5 pr-1">
                 <span className="text-sm leading-none">{shift.emoji}</span>
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-gray-800 truncate">{shift.label}</div>
-                  <div className="text-[10px] text-gray-400">{shift.hours}</div>
+                  <div className="text-xs font-medium text-foreground truncate">{shift.label}</div>
+                  <div className="text-[10px] text-slate-600 dark:text-slate-300">{shift.hours}</div>
                 </div>
               </div>
 
@@ -193,8 +193,8 @@ export default function SchedulePage() {
                     onClick={() => toggleCell(day.id, shift.id)}
                     className={`h-10 sm:h-11 rounded-md border-2 transition-all text-xs font-bold ${
                       isActive
-                        ? 'bg-gradient-to-br from-purple-600 to-blue-600 border-purple-500 text-white shadow-sm'
-                        : 'bg-gray-50 border-gray-200 text-gray-300 hover:border-purple-300 hover:bg-purple-50'
+                        ? 'bg-gradient-to-br from-blue-600 to-violet-600 border-violet-500 text-white shadow-sm'
+                        : 'bg-slate-50 border-slate-200 hover:border-violet-400 hover:bg-violet-50 dark:bg-slate-800 dark:border-slate-600 dark:hover:bg-violet-950'
                     }`}
                     aria-label={`${shift.label} ${day.label}: ${isActive ? 'scheduled' : 'off'}`}
                   >
@@ -211,10 +211,10 @@ export default function SchedulePage() {
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-4 text-sm">
           <span className="flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-purple-600" />
+            <Clock className="w-4 h-4 text-violet-700 dark:text-violet-300" />
             <strong>{totalShifts}</strong> shifts
           </span>
-          <span className="text-muted-foreground">~{totalHours} hrs/week</span>
+          <span className="text-slate-600 dark:text-slate-300">~{totalHours} hrs/week</span>
         </div>
         {totalShifts > 0 && (
           <Button variant="outline" size="sm" onClick={clearSchedule} className="text-xs gap-1.5">
@@ -245,47 +245,47 @@ export default function SchedulePage() {
       </Card>
 
       {/* ─── AI Recommendations ────────────────────────────────────────── */}
-      <Card className="border-purple-200 bg-gradient-to-br from-purple-50 to-blue-50">
+      <Card className="border-violet-200 bg-gradient-to-br from-blue-50 to-violet-50 dark:border-violet-800 dark:from-blue-950 dark:to-violet-950">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-purple-600" />
+            <Sparkles className="w-5 h-5 text-violet-700 dark:text-violet-300" />
             AI-Optimised Time Recommendations
           </CardTitle>
           {cityName && (
-            <p className="text-xs text-muted-foreground mt-1">
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
               Based on general rideshare demand patterns{cityName ? ` near ${cityName}` : ''}.
             </p>
           )}
         </CardHeader>
-        <CardContent className="space-y-3 text-sm text-gray-700">
+        <CardContent className="space-y-3 text-sm text-slate-700 dark:text-slate-200">
           {!cityName && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               Enable location for market-specific insights. Showing general patterns below.
             </p>
           )}
           <ul className="space-y-2">
             <li className="flex items-start gap-2">
-              <span className="text-purple-600 font-bold shrink-0">{'\u2022'}</span>
+              <span className="text-violet-700 dark:text-violet-300 font-bold shrink-0">{'\u2022'}</span>
               <span><strong>Friday & Saturday evenings</strong> — Consistently the highest demand. Nightlife, dining, and events drive ride requests.</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-purple-600 font-bold shrink-0">{'\u2022'}</span>
+              <span className="text-violet-700 dark:text-violet-300 font-bold shrink-0">{'\u2022'}</span>
               <span><strong>Late night (Fri–Sat)</strong> — Last-call surges create premium pricing. Position near entertainment districts.</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-purple-600 font-bold shrink-0">{'\u2022'}</span>
+              <span className="text-violet-700 dark:text-violet-300 font-bold shrink-0">{'\u2022'}</span>
               <span><strong>Weekday mornings & evenings</strong> — Commuter demand provides steady, predictable rides during rush hours.</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-purple-600 font-bold shrink-0">{'\u2022'}</span>
+              <span className="text-violet-700 dark:text-violet-300 font-bold shrink-0">{'\u2022'}</span>
               <span><strong>Sunday mornings</strong> — Airport runs and brunch demand. Often less competition from other drivers.</span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-purple-600 font-bold shrink-0">{'\u2022'}</span>
+              <span className="text-violet-700 dark:text-violet-300 font-bold shrink-0">{'\u2022'}</span>
               <span><strong>Event days</strong> — Check the Briefing tab for concerts, sports, and festivals. Events can double normal demand.</span>
             </li>
           </ul>
-          <p className="text-xs text-muted-foreground italic pt-1">
+          <p className="text-xs text-slate-600 dark:text-slate-300 italic pt-1">
             Tip: Use the Strategy tab while driving for real-time, location-specific recommendations.
           </p>
         </CardContent>

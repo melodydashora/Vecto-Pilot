@@ -29,6 +29,10 @@ export function getCoachContextProgress(context, readAt = new Date()) {
         : briefing.readiness?.ready ? 'complete' : 'partial';
   return {
     read_at: contextTimestamp(readAt),
+    ...(context.eventUpdates && { event_updates: {
+      state: context.eventUpdates.state, updated_at: context.eventUpdates.updated_at ?? null,
+      timezone: context.eventUpdates.timezone ?? null,
+    } }),
     snapshot: { state: !snapshot ? 'missing' : snapshotReadiness.ready ? 'complete' : 'partial', observed_at: contextTimestamp(snapshotRecord?.permissions?.observed_at || snapshot?.created_at || snapshot?.iso_timestamp), timezone: snapshotRecord?.timezone ?? null },
     strategy: { state: strategyContextState(strategy, briefing), created_at: contextTimestamp(strategy?.created_at), updated_at: contextTimestamp(strategy?.updated_at || strategy?.strategy_timestamp), timezone: sourceTimezone },
     briefing: { state: briefingState, generated_at: contextTimestamp(briefing?.generated_at), updated_at: contextTimestamp(briefing?.source_record?.updated_at), timezone: sourceTimezone },

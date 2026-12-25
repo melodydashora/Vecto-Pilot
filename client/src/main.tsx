@@ -25,6 +25,15 @@ console.log(
   },
 );
 
+// Tailwind's dark styles and the component tokens must follow the same theme.
+if (typeof window.matchMedia === 'function') {
+  const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+  const applyScheme = () => { document.documentElement.classList.toggle('dark', scheme.matches); };
+  applyScheme();
+  scheme.addEventListener?.('change', applyScheme);
+  import.meta.hot?.dispose(() => scheme.removeEventListener?.('change', applyScheme));
+}
+
 const container = document.getElementById('root');
 if (!container) throw new Error('Root element not found');
 

@@ -8,7 +8,8 @@ import { STORAGE_KEYS } from '@/constants/storageKeys';
 import { cleanTextForTTS } from '@/utils/coach/cleanTextForTTS';
 import { confirmedCoachReply } from '@/utils/coach/confirmedReply';
 import { readCoachEvents } from '@/utils/coach/readCoachEvents';
-import { coachRefreshRequested, type DonePayloadMeta, type CoachSnapshotRefreshHandler } from '@/utils/coach/actionsResult';
+import { coachRequestBody } from '@/utils/coach/requestBody';
+import { coachRefreshNotice, coachRefreshRequested, type DonePayloadMeta, type CoachSnapshotRefreshHandler } from '@/utils/coach/actionsResult';
 import type { ThreadTurn } from './types';
 
 export interface CoachBrainParams {
@@ -86,29 +87,17 @@ export async function askCoachBrain(
 
   try {
     assertActive();
+    const body = coachRequestBody({
+      userId, message: question, snapshotId, coachSnapshotId, snapshot, conversationId, source, answerOnly,
+    }, (threadHistory ?? []).slice(-20), contextRefreshContinuation ? 2 : 0);
+    if (!body) throw new Error('This Coach question and its files are too large.');
     const res = await fetch(API_ROUTES.CHAT.SEND, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         ...(token && { Authorization: `Bearer ${token}` }),
       },
-      body: JSON.stringify({
-        userId,
-        message: question,
-        // 2026-08-14 (brain-hears): was hard-coded [] — "stateless per
-        // question" made every brain call amnesiac ("should I take it?"
-        // arrived with no "it"). The caller now passes the committed visible
-        // thread and the server builds messageHistory from it, exactly like
-        // typed chat. Capped to the last 20 turns so long sessions can't
-        // bloat the request.
-        threadHistory: (threadHistory ?? []).slice(-20),
-        snapshotId,
-        coachSnapshotId,
-        snapshot,
-        conversationId,
-        source,
-        answerOnly,
-      }),
+      body,
       signal: controller.signal,
     });
 
@@ -153,8 +142,8 @@ export async function askCoachBrain(
             onBrainAnswer: answer => { display += `\n\n${answer}`; onBrainAnswer?.(answer); },
           }, `Use the newly saved Coach snapshot to finish answering this question: ${question}`);
           assertActive();
-        } else if (refreshedId === null) {
-          const message = 'Coach location could not be refreshed. The previous observation is still the only available location; check the location status before relying on nearby advice.';
+        } else if (typeof refreshedId === 'object') {
+          const message = coachRefreshNotice(refreshedId);
           display += `\n\n${message}`;
           onBrainAnswer?.(message);
         }

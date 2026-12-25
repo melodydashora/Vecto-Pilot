@@ -11,7 +11,7 @@ jest.unstable_mockModule('@/utils/co-pilot-helpers', () => ({
 }));
 const { useActiveEventsQuery } = await import('@/hooks/useBriefingQueries');
 const clients: QueryClient[] = [];
-function deferred() { let resolve!: (value: unknown) => void; const promise = new Promise<unknown>(r => { resolve = r; }); return { promise, resolve }; }
+function deferred<T = unknown>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r; }); return { promise, resolve }; }
 async function tick() { await act(async () => { await jest.advanceTimersByTimeAsync(0); }); }
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -34,15 +34,15 @@ afterEach(() => {
   jest.restoreAllMocks(); jest.useRealTimers(); localStorage.clear();
 });
 
-test.each([401, 404])('delayed %s body from an old session cannot reset a new login or snapshot', async status => {
+test('a delayed 404 body from an old session cannot reset a new login or snapshot', async () => {
   const body = deferred();
   const authError = jest.fn(), ownershipError = jest.fn();
   window.addEventListener('vecto-auth-error', authError); window.addEventListener('snapshot-ownership-error', ownershipError);
   try {
-    jest.mocked(fetch).mockResolvedValue({ ok: false, status, json: () => body.promise } as Response);
+    jest.mocked(fetch).mockResolvedValue({ ok: false, status: 404, json: () => body.promise } as Response);
     mount(); await tick();
     localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'new-session');
-    await act(async () => { body.resolve({ error: status === 401 ? 'unauthorized' : 'snapshot_not_found' }); }); await tick();
+    await act(async () => { body.resolve({ error: 'snapshot_not_found' }); }); await tick();
     expect(authError).not.toHaveBeenCalled(); expect(ownershipError).not.toHaveBeenCalled();
   } finally { window.removeEventListener('vecto-auth-error', authError); window.removeEventListener('snapshot-ownership-error', ownershipError); }
 });
@@ -56,28 +56,37 @@ test('late success cannot publish the previous session events after token replac
   expect(client.getQueryData<{ events: unknown[] }>(QUERY_KEYS.BRIEFING_EVENTS_ACTIVE('old-snapshot'))?.events).toEqual([]);
 });
 
-test('snapshot replacement aborts the old request and prevents its delayed 401 effect', async () => {
-  const body = deferred(); const authError = jest.fn();
+test.each(['session', 'snapshot'])('%s replacement prevents a late 401 from clearing auth', async replacement => {
+  const reply = deferred<Response>();
+  const authError = jest.fn();
   window.addEventListener('vecto-auth-error', authError);
   try {
-    jest.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 401, json: () => body.promise } as Response)
+    jest.mocked(fetch).mockReturnValueOnce(reply.promise)
       .mockResolvedValue({ ok: true, status: 200, json: async () => ({ events: [] }) } as Response);
     const { rerender } = mount(); await tick();
     const signal = jest.mocked(fetch).mock.calls[0][1]?.signal;
     expect(signal).toBeInstanceOf(AbortSignal);
-    rerender({ snapshotId: 'replacement-snapshot' }); await tick();
-    expect(signal?.aborted).toBe(true);
-    await act(async () => { body.resolve({ error: 'unauthorized' }); }); await tick();
+    if (replacement === 'snapshot') {
+      rerender({ snapshotId: 'replacement-snapshot' }); await tick();
+      expect(signal?.aborted).toBe(true);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, 'new-session');
+    }
+    await act(async () => { reply.resolve({ ok: false, status: 401 } as Response); }); await tick();
     expect(authError).not.toHaveBeenCalled();
   } finally { window.removeEventListener('vecto-auth-error', authError); }
 });
 
-test('a current-session 401 still dispatches the existing auth recovery', async () => {
+test('a current-session 401 dispatches auth recovery even if its body stalls', async () => {
   const authError = jest.fn(); window.addEventListener('vecto-auth-error', authError);
   try {
-    jest.mocked(fetch).mockResolvedValue({ ok: false, status: 401, json: async () => ({ error: 'session_expired' }) } as Response);
+    const readBody = jest.fn(() => deferred().promise);
+    jest.mocked(fetch).mockResolvedValue({ ok: false, status: 401, json: readBody } as unknown as Response);
     mount(); await tick();
     expect(authError).toHaveBeenCalledTimes(1);
-    expect((authError.mock.calls[0][0] as CustomEvent).detail.error).toBe('session_expired');
+    expect((authError.mock.calls[0][0] as CustomEvent).detail).toEqual({
+      status: 401, token: 'old-session', error: 'unauthorized',
+    });
+    expect(readBody).not.toHaveBeenCalled();
   } finally { window.removeEventListener('vecto-auth-error', authError); }
 });
