@@ -52,7 +52,9 @@ Feature routes include `/co-pilot/strategy`, `/co-pilot/briefing`,
 Use the Node range in [package.json](package.json):
 `^20.19.0 || ^22.12.0 || >=24.0.0`. Node 18 is unsupported. The frontend uses
 React/TypeScript and Vite; the backend uses Node/Express and PostgreSQL with
-Drizzle declarations. The lockfile records installed dependency versions.
+Drizzle declarations. Use **npm 11.12.1** for the checked-in lockfile, as in
+[Verify](.github/workflows/verify.yml). Node 22 may ship with npm 10.9.9,
+which rejects the dependency overrides during a clean install.
 
 From a clean checkout with no application secrets or real `.env*` files:
 

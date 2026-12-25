@@ -65,7 +65,8 @@ closing the release. Documentation progress is measured independently.
 
 ### Repeatable engineering checks
 
-Use a clean checkout without application secrets. Follow the [test guide](../tests/README.md)
+Use npm 11.12.1 in a clean checkout without application secrets. The same lock
+failed validation with npm 10.9.9 on Node 22.24.0. Follow the [test guide](../tests/README.md)
 for prerequisites and the [browser guide](../tests/e2e/README.md) for Chromium.
 
 ```sh

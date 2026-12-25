@@ -28,5 +28,8 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      # npm 10.9.9 requests superseded glob and minimatch versions when
+      # validating this lock. Use the same npm release as the verified build.
+      - run: npm install --global npm@11.12.1 --ignore-scripts --no-audit --no-fund
       - run: npm ci --include=dev --no-audit --no-fund
       - run: npm run verify

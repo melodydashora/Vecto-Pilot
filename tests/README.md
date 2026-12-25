@@ -12,7 +12,9 @@ application secrets supplied. It does not publish or enable the separate
 write-capable **Auto Fix CI Failures** workflow (which listens for **CI**).
 
 Use Node `^20.19.0 || ^22.12.0 || >=24.0.0`, matching the locked Vite/plugin
-and Jest requirements. Node 18 is unsupported. `check:ts` is a fail-loud alias
+and Jest requirements. Match the [Verify workflow](../.github/workflows/verify.yml)
+with npm 11.12.1. The npm 10.9.9 bundled with Node 22.24.0 rejects the locked
+glob and minimatch overrides. Node 18 is unsupported. `check:ts` is a fail-loud alias
 of `typecheck`; its exit status is no longer discarded.
 The existing startup-tool fixtures also require Python 3 and Git; they use only
 the Python standard library, temporary directories and synthetic credentials.
