@@ -7,6 +7,10 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import * as auditModule from '../../server/lib/offers/attempt-audit.js';
 import * as dedupModule from '../../server/lib/offers/request-dedup.js';
+import { classifyOfferCapture, selectPhoneCapture } from '../../server/lib/offers/capture-kind.js';
+import { createPhase1Budget, Phase1Timeout } from '../../server/lib/offers/phase1-budget.js';
+import { offerFeedback } from '../../server/lib/offers/offer-feedback.js';
+import { offerServiceForProduct } from '../../shared/driver-services.js';
 /* global Buffer, setTimeout, clearTimeout, AbortController, AbortSignal, setImmediate */
 
 const OWNER = '00000000-0000-4000-8000-000000000003';
@@ -20,7 +24,7 @@ async function harness(options = {}) {
   const router = { post(path, ...handlers) { if (path === '/analyze-offer') handler = handlers.at(-1); }, get() {} };
   const result = {
     decision: options.noData ? 'NO DATA' : 'REJECT', reason: options.noData ? 'no data' : 'low',
-    reason_kind: options.noData ? 'no_data' : 'low', tier: 'standard', platform: 'uber',
+    reason_kind: options.share ? 'share' : options.noData ? 'no_data' : 'low', tier: 'standard', platform: 'uber',
     product_type: options.noData ? null : 'UberX', offer_kind: 'ride',
     price: 12, pickup_miles: 1, pickup_minutes: 2, ride_miles: 5, ride_minutes: 15,
     total_miles: 6, total_minutes: 17, per_mile: 2, decision_per_mile: 2,
@@ -37,9 +41,11 @@ async function harness(options = {}) {
       });
     },
   };
-  const multer = () => ({ single: () => () => {} }); multer.memoryStorage = () => ({});
+  const multer = () => ({ array: () => () => {} }); multer.memoryStorage = () => ({});
   const symbols = {
     Router: () => router, db, sql, offer_intelligence: { id: 'id' },
+    classifyOfferCapture, selectPhoneCapture, createPhase1Budget, Phase1Timeout,
+    offerFeedback, offerServiceForProduct,
     callModel: async role => { calls.push(role); return { success: true, text: '{}', model: 'synthetic-model' }; },
     getRoleConfig: () => ({ model: 'synthetic-model' }),
     parseOfferText: () => ({ ...result, parse_confidence: 'full', platform_hint: 'uber' }),
@@ -58,9 +64,12 @@ async function harness(options = {}) {
     buildPhase1Prompt: () => '', buildPhase1VisionPrompt: () => '', buildPhase2Prompt: () => '',
     evaluateGeoRules: () => [], classifyTier: () => 'standard', checkSanity: () => ({ ok: true, problems: [] }),
     NOTICE_LABELS: {}, DEFAULT_RULESET: {},
-    resolveRuleset: async () => options.rulesUnavailable
-      ? { ruleset: null, userId: null }
-      : { ruleset: { global: {}, share: {}, avoid: [] }, userId: OWNER, version: 1, hash: 'synthetic-rules', selectedServices: ['economy'] },
+    resolveRuleset: async token => {
+      if (options.rulesTimeout) throw new Phase1Timeout('rules');
+      if (options.rulesUnavailable) return { ruleset: null, userId: null };
+      return { ruleset: { global: {}, share: {}, avoid: [] }, userId: token ? OWNER : null,
+        version: 1, hash: 'synthetic-rules', selectedServices: ['economy'] };
+    },
     geocodeEventAddress: async () => { throw new Error('unexpected geocode'); },
     usableOfferAddress: () => null, resolveCardPoints: async () => ({ pickup: null, dropoff: null }),
     resolvePlaceByTextSearch: async () => { throw new Error('unexpected Places'); },
@@ -81,12 +90,16 @@ async function harness(options = {}) {
     setTimeout, clearTimeout, AbortController, AbortSignal,
   });
   const module = new vm.SourceTextModule(await readFile(hookURL, 'utf8'), { context });
-  await module.link(specifier => {
-    const exports = { ...symbols, default: specifier === 'node:crypto' ? crypto : multer };
+  // Reuse the named test doubles across imports. Creating the same large
+  // synthetic export table for every dependency crashes the Node 20 VM.
+  function stub(exports) {
     return new vm.SyntheticModule(Object.keys(exports), function () {
       for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
     }, { context });
-  });
+  }
+  const named = stub(symbols);
+  const defaults = { 'node:crypto': stub({ default: crypto }), multer: stub({ default: multer }) };
+  await module.link(specifier => defaults[specifier] ?? named);
   await module.evaluate();
   return {
     auditLines, calls, inserted,
@@ -161,6 +174,26 @@ test('audit sink failure leaves the actual response and storage path unchanged',
   assert.match(result.body.voice, /^Reject\./);
   assert.equal(h.inserted.length, 1);
   assert.equal(h.auditLines.length, 0);
+});
+
+test('capture skips, anonymous Share and deadline errors end the attempt with the actual HTTP status', async () => {
+  for (const [options, payload, event, kind, status] of [
+    [{}, { text: ['one', 'two'] }, 'error', 'ambiguous_capture', 400],
+    [{}, { text: 'Photo Library' }, 'skipped', 'gallery', 200],
+    [{ share: true }, { text: 'UberX Share' }, 'skipped', 'anonymous_share', 200],
+    [{ rulesTimeout: true }, body, 'error', 'phase1_timeout', 200],
+  ]) {
+    const h = await harness(options);
+    const response = await h.request(payload);
+    const last = auditModule.parseOfferAuditLine(h.auditLines.at(-1));
+    assert.equal(response.status, status);
+    assert.equal(last.http_status, status);
+    assert.equal(last.event, event);
+    assert.equal(last.reason_kind, kind);
+    assert.equal(response.body.decision, options.share ? 'REJECT' : 'NO DATA');
+    assert.equal(h.calls.length, 0);
+    assert.equal(h.inserted.length, 0);
+  }
 });
 
 test('analysis failure is classified without putting the exception text into audit logs', async () => {

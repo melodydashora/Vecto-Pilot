@@ -6,13 +6,15 @@
 // Internal variable names (`fullResponse`, `isStreaming`) preserved per plan contract.
 
 import { useState, useRef, useCallback, useEffect, type RefObject } from 'react';
-import { useChatPersistence, type ChatMessage } from '@/hooks/useChatPersistence';
+import { withRequestDeadline } from '@/lib/request-deadline';
+import { confirmedHistory, useChatPersistence, type ChatMessage } from '@/hooks/useChatPersistence';
 import { useMemory } from '@/hooks/useMemory';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
 import { API_ROUTES } from '@/constants/apiRoutes';
-import { applyDonePayload, coachRefreshRequested } from '@/utils/coach/actionsResult';
+import { applyDonePayload, coachRefreshNotice, coachRefreshRequested } from '@/utils/coach/actionsResult';
 import { askCoachBrain } from '@/lib/voice/coachBrain';
 import { readCoachEvents } from '@/utils/coach/readCoachEvents';
+import { coachRequestBody } from '@/utils/coach/requestBody';
 import { confirmedCoachReply } from '@/utils/coach/confirmedReply';
 import type { DonePayloadMeta, OfferRulesReceipt, CoachSnapshotRefreshHandler } from '@/utils/coach/actionsResult';
 
@@ -23,8 +25,7 @@ export interface CoachAttachment {
 }
 
 const MAX_ATTACHMENTS = 10;
-// 9 MB precheck — server limit is 10 MB at /api/chat (server/bootstrap/middleware.js:210),
-// leaving ~1 MB headroom for message + threadHistory + snapshot + IDs.
+// Reserve space for the question, snapshot and a potential refreshed reply.
 const PAYLOAD_BUDGET_BYTES = 9 * 1024 * 1024;
 
 const ACCEPTED_NON_IMAGE_TYPES = new Set([
@@ -84,7 +85,10 @@ export interface CoachSnapshotPayload {
 
 export interface UseCoachChatParams {
   userId: string;
+  sessionId?: string;
   snapshotId?: string;
+  /** Same-session original source, even after admission creates a Strategy snapshot. */
+  threadSnapshotId?: string;
   /** Independent current location; never the conversation/Strategy identity. */
   coachSnapshotId?: string;
   strategyId?: string;
@@ -109,12 +113,13 @@ export interface UseCoachChatParams {
 }
 
 export interface UseCoachChatReturn {
+  threadIdentity: symbol;
   messages: ChatMessage[];
   setMessages: (m: ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])) => void;
   isMessagesLoaded: boolean;
 
   isStreaming: boolean;
-  send: (text: string, attachmentsOverride?: CoachAttachment[]) => Promise<void>;
+  send: (text: string, attachmentsOverride?: CoachAttachment[], onAccepted?: () => void) => Promise<void>;
   abort: () => void;
 
   validationErrors: CoachValidationError[];
@@ -135,7 +140,9 @@ export interface UseCoachChatReturn {
 
 export function useCoachChat({
   userId,
+  sessionId,
   snapshotId,
+  threadSnapshotId = snapshotId,
   coachSnapshotId,
   strategyId,
   snapshot,
@@ -147,7 +154,8 @@ export function useCoachChat({
   onRefreshCoachSnapshot,
   conversationIdRef,
 }: UseCoachChatParams): UseCoachChatReturn {
-  const { messages: msgs, setMessages: setMsgs, isLoaded: _isChatLoaded } = useChatPersistence(userId, snapshotId);
+  const { messages: msgs, setMessages: setMsgs, isLoaded: _isChatLoaded, identity: threadIdentity } =
+    useChatPersistence(userId, threadSnapshotId, snapshotId, sessionId);
 
   const [isStreaming, setIsStreaming] = useState(false);
   const [attachments, setAttachments] = useState<CoachAttachment[]>([]);
@@ -174,25 +182,21 @@ export function useCoachChat({
       generationRef.current += 1;
       controllerRef.current?.abort();
       controllerRef.current = null;
+      setAttachments([]);
+      setCompressingFiles(new Set());
+      setValidationErrors([]);
       setIsStreaming(false);
     };
-  }, [userId, snapshotId]);
+  }, [threadIdentity]);
 
   const { logConversation, summarizeConversation } = useMemory({
     userId,
     loadOnMount: false,
   });
 
-  // Reserved for future wiring (kept to preserve current behavior of dead code).
-  const _handleValidationErrors = useCallback((errors: CoachValidationError[]) => {
-    setValidationErrors(errors);
-    setTimeout(() => setValidationErrors([]), 5000);
-  }, []);
-  void _handleValidationErrors;
-
   const logCurrentConversation = useCallback(async () => {
-    if (msgs.length < 2) return;
-    const { topic, summary } = summarizeConversation(msgs);
+    if (msgs.length < 2 || msgs[msgs.length - 1]?.delivery) return;
+    const { topic, summary } = summarizeConversation(confirmedHistory(msgs));
     if (topic && summary) {
       await logConversation(topic, summary);
       console.log('[RideshareCoach] Conversation logged to memory');
@@ -209,13 +213,15 @@ export function useCoachChat({
   }, [isStreaming, msgs.length, logCurrentConversation]);
 
   const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const log = messagesEndRef.current?.parentElement;
+    if (log && log.scrollHeight - log.scrollTop - log.clientHeight < 100) log.scrollTop = log.scrollHeight;
   }, []);
 
   const handleFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const filesList = e.currentTarget.files;
     if (!filesList) return;
     const inputEl = e.currentTarget;
+    const generation = generationRef.current;
 
     // Filter: only accepted types. Folder pickers return everything in the dir;
     // we drop unsupported files quietly with a count message.
@@ -223,7 +229,7 @@ export function useCoachChat({
     const droppedByType = filesList.length - accepted.length;
 
     // Cap: never exceed MAX_ATTACHMENTS in total.
-    const remaining = MAX_ATTACHMENTS - attachments.length;
+    const remaining = MAX_ATTACHMENTS - attachments.length - compressingFiles.size;
     if (remaining <= 0) {
       setValidationErrors([{ field: 'attachments', message: `Max ${MAX_ATTACHMENTS} attachments` }]);
       setTimeout(() => setValidationErrors([]), 5000);
@@ -244,26 +250,29 @@ export function useCoachChat({
     // Mark each file as "compressing" while we run it through the helper.
     setCompressingFiles(prev => {
       const next = new Set(prev);
-      toProcess.forEach(f => next.add(f.name));
+      toProcess.forEach((file, i) => next.add(`${i}·${file.name}`));
       return next;
     });
 
     // Compress in parallel; each promise individually appends + clears its compressing state.
     await Promise.all(
-      toProcess.map(async (file) => {
+      toProcess.map(async (file, index) => {
         try {
           const data = await compressImageToDataUrl(file);
+          if (generationRef.current !== generation) return;
           setAttachments(prev => [...prev, {
             name: file.name,
             type: file.type.startsWith('image/') ? 'image/jpeg' : file.type,
             data,
           }]);
-        } catch (err) {
-          console.warn(`[Coach] Failed to encode attachment ${file.name}:`, err);
+        } catch {
+          if (generationRef.current === generation) {
+            setValidationErrors([{ field: 'attachments', message: 'A file could not be read. Choose another file.' }]);
+          }
         } finally {
           setCompressingFiles(prev => {
             const next = new Set(prev);
-            next.delete(file.name);
+            next.delete(`${index}·${file.name}`);
             return next;
           });
         }
@@ -271,7 +280,7 @@ export function useCoachChat({
     );
 
     if (inputEl) inputEl.value = '';
-  }, [attachments.length]);
+  }, [attachments.length, compressingFiles.size]);
 
   const appendAttachmentFromDataUrl = useCallback((dataUrl: string, name?: string) => {
     setAttachments(prev => {
@@ -292,13 +301,13 @@ export function useCoachChat({
     controllerRef.current?.abort();
   }, []);
 
-  const send = useCallback(async (text: string, attachmentsOverride?: CoachAttachment[]) => {
-    const messageText = text;
+  const send = useCallback(async (text: string, attachmentsOverride?: CoachAttachment[], onAccepted?: () => void) => {
+    const messageText = text.trim();
     const filesToSend = attachmentsOverride ?? attachments;
     if (!messageText && filesToSend.length === 0) return;
     // React's busy state updates on the next render. The controller is the
     // synchronous admission lock, including callbacks captured by an older render.
-    if (isStreaming || controllerRef.current) return;
+    if (isStreaming || controllerRef.current || compressingFiles.size || !_isChatLoaded) return;
 
     // Precheck: total attachment payload must fit under server's 10 MB limit
     // with headroom for message + thread history + snapshot + IDs.
@@ -312,11 +321,39 @@ export function useCoachChat({
       return;
     }
 
+    const history = confirmedHistory(msgs);
+    const body = coachRequestBody({
+      userId, message: messageText || '(analyzing files)', snapshotId,
+      coachSnapshotId, strategyId, conversationId: conversationIdRef?.current ?? undefined,
+      attachments: filesToSend,
+      snapshot: snapshot ? {
+        city: snapshot.city, state: snapshot.state, timezone: snapshot.timezone,
+        hour: snapshot.hour, day_part_key: snapshot.day_part_key,
+      } : undefined,
+      strategyReady,
+    }, history);
+    if (!body) {
+      setValidationErrors([{ field: 'message', message: 'Shorten the question or attach fewer files.' }]);
+      setTimeout(() => setValidationErrors([]), 5000);
+      return;
+    }
     const controller = new AbortController();
     controllerRef.current = controller;
+    // A first location receipt can restore earlier turns during this request.
+    // Update this exact reply even if its index moves.
+    let currentReply: ChatMessage = { role: 'assistant', content: '', delivery: 'pending' };
+    const writeReply = (content: string, delivery?: ChatMessage['delivery']) => {
+      const prior = currentReply;
+      currentReply = { role: 'assistant', content, ...(delivery && { delivery }) };
+      setMsgs(previous => previous.map(m => m === prior ? currentReply : m));
+    };
+    onAccepted?.();
     if (!attachmentsOverride) setAttachments([]);
-    setMsgs((m) => [...m, { role: "user", content: messageText || "(uploaded files)", attachments: filesToSend }, { role: "assistant", content: "" }]);
+    setMsgs(m => [...m, { role: 'user', content: messageText || '(uploaded files)', attachments: filesToSend },
+      currentReply]);
     setIsStreaming(true);
+    const panel = messagesEndRef.current?.parentElement;
+    if (panel) panel.scrollTop = panel.scrollHeight;
 
     // Identity fence (2026-09-11): everything after an await checks `stale()`.
     const generation = ++generationRef.current;
@@ -328,129 +365,59 @@ export function useCoachChat({
       if (token) {
         headers["Authorization"] = `Bearer ${token}`;
       }
-      const res = await fetch(API_ROUTES.CHAT.SEND, {
-        method: "POST",
-        headers,
-        // 2026-01-06: P1-C - Reduced payload size
-        // Server uses CoachDAL to rebuild full context from IDs
-        // Only send: IDs + message + history + attachments + minimal snapshot for timezone
-        body: JSON.stringify({
-          userId,
-          message: messageText || "(analyzing files)",
-          threadHistory: msgs,
-          snapshotId,
-          coachSnapshotId,
-          strategyId,
-          // Unified voice thread (2026-08-14): reuse the live session's
-          // conversation id when one is active so typed + spoken exchanges
-          // land in one coach_conversations thread server-side.
-          conversationId: conversationIdRef?.current ?? undefined,
-          attachments: filesToSend,
-          snapshot: snapshot ? {
-            city: snapshot.city,
-            state: snapshot.state,
-            timezone: snapshot.timezone,
-            hour: snapshot.hour,
-            day_part_key: snapshot.day_part_key
-          } : undefined,
-          strategyReady
-        }),
-        signal: controller.signal,
-      });
-      if (stale()) return;
-
-      if (!res.ok && res.headers.get("content-type")?.includes("text/event-stream") === false) {
-        // 2026-08-11: read the body ONCE. res.json() consumes the stream even
-        // when parsing fails, so the old json()-then-text() fallback threw
-        // "body stream already read" whenever the error body wasn't JSON
-        // (e.g., the platform proxy's HTML page during a server restart).
-        const raw = await res.text();
-        // 2026-09-11: error bodies can arrive after an identity change just like
-        // SSE events. Do not write the new thread through the old storage setter
-        // or release a newer request's busy flag when that transport finishes.
-        if (stale()) return;
-        let errData: { code?: string; message?: string; error?: string } = {};
-        try { errData = JSON.parse(raw); } catch { /* non-JSON error body */ }
-        if (errData.code === 'missing_timezone') {
-          setMsgs((m) => [...m.slice(0, -1), {
-            role: "assistant",
-            content: "I need your location to give you accurate advice! Please enable GPS in your browser settings and refresh the page."
-          }]);
-        } else if (errData.code === 'payload_too_large') {
-          setMsgs((m) => [...m.slice(0, -1), {
-            role: "assistant",
-            content: "Attachments are too large for the coach. Try a smaller image, take a new photo at lower resolution, or attach fewer files."
-          }]);
-        } else if (errData.message || errData.error) {
-          setMsgs((m) => [...m.slice(0, -1), { role: "assistant", content: `Sorry—chat failed: ${errData.message || errData.error}` }]);
-        } else {
-          // Non-JSON body (proxy/HTML error page) — likely a restarting server
-          setMsgs((m) => [...m.slice(0, -1), { role: "assistant", content: `Sorry—the coach server isn't reachable right now (HTTP ${res.status}). Give it a few seconds and try again.` }]);
+      // Include the stream body in the deadline. A proxy may return 200
+      // without ever delivering the final event.
+      const reply = await withRequestDeadline(controller.signal, 195_000, 'coach_timeout', async signal => {
+        const res = await fetch(API_ROUTES.CHAT.SEND, {
+          method: 'POST', headers, signal, body,
+        });
+        if (stale() || signal.aborted) return;
+        if (!res.ok) {
+          const raw = await res.text();
+          if (stale() || signal.aborted) return;
+          let data: { code?: string; message?: string } = {};
+          try { data = JSON.parse(raw); } catch { /* proxy response */ }
+          const error = data?.code === 'missing_timezone' ? 'Refresh Coach location to add your local time.'
+            : res.status === 413 || data?.code === 'payload_too_large' ? 'Try a smaller photo or fewer attachments.'
+              : res.status === 401 ? 'Sign in again to use Coach.'
+                : res.status === 429 ? 'Coach is busy. Try again in a minute.'
+                  : data?.message ? `Sorry—chat failed: ${data.message}` : 'Coach couldn’t connect. Try again in a moment.';
+          return { text: '', completion: { done: true, error } as DonePayloadMeta };
         }
-        setIsStreaming(false);
+
+        let text = '';
+        let completion: DonePayloadMeta | undefined;
+        for await (const event of readCoachEvents(res.body)) {
+          if (stale() || signal.aborted || token !== localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) return;
+          if (event.error) return { text: '', completion: { ...event, done: true } };
+          if (completion) continue;
+          if (event.delta) {
+            text += event.delta;
+            writeReply(text, 'pending');
+            setTimeout(scrollToBottom, 10);
+            onStreamDelta?.(event.delta);
+          }
+          if (event.done) completion = event;
+        }
+        return { text, completion };
+      });
+
+      if (stale() || !reply || token !== localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) return;
+      const { completion } = reply;
+      let displayText = confirmedCoachReply(reply.text, completion);
+      if (!completion?.done || completion.error || !displayText.trim()) {
+        writeReply(displayText.trim() || 'Coach returned an empty reply. Please try again.', 'failed');
         return;
       }
-
-      let fullResponse = "";
-      // 2026-09-11: the candidate's line-boundary-safe reader (readCoachEvents) replaces the
-      // hand-rolled loop; the sprint's identity fence (desktop-coach-review item 3) stays: a
-      // stale generation drops every late event. Returning out of the for-await runs the
-      // reader's finally (cancel + release), so no state, storage or callback writes happen.
-      let completion: DonePayloadMeta | undefined;
-      for await (const msg of readCoachEvents(res.body)) {
-            if (stale()) return;
-            if (msg.done) completion = msg;
-            if (msg.delta) {
-              fullResponse += msg.delta;
-              setMsgs((m) => {
-                const copy = [...m];
-                const last = copy[copy.length - 1];
-                if (last?.role === "assistant") {
-                  last.content += msg.delta;
-                }
-                return copy;
-              });
-              setTimeout(scrollToBottom, 10);
-              onStreamDelta?.(msg.delta);
-            }
-            // 2026-05-05: Discriminate string-shaped error messages (legacy) from
-            // boolean flags (H4 fallback envelope). Boolean true is a signal that
-            // belongs in done payload metadata, not in the message bubble — overwriting
-            // the bubble would nuke the delta-accumulated response that streamed first.
-            if (typeof msg.error === 'string') {
-              setMsgs((m) => {
-                const copy = [...m];
-                const last = copy[copy.length - 1];
-                if (last?.role === "assistant") {
-                  last.content = `Error: ${msg.error}`;
-                }
-                return copy;
-              });
-            }
-            if (msg.actions_result || msg.persistence_error) {
-              // Shared with the voice brain path (utils/coach/actionsResult.ts)
-              // so both arms surface action side-effects identically.
-              applyDonePayload(msg, {
-                onNotesSaved,
-                onActionError: (errors) => {
-                  setValidationErrors(errors.map((e) => ({ field: 'action', message: e })));
-                  setTimeout(() => setValidationErrors([]), 8000);
-                },
-              });
-            }
-      }
-
-      if (stale()) return;
-      // 2026-09-11: displayed/spoken text comes from the server's durable receipts and
-      // action errors (confirmedCoachReply), never from the model's own "saved" prose.
-      let displayText = confirmedCoachReply(fullResponse, completion);
-      const publishReply = () => setMsgs(m => {
-        const copy = [...m];
-        const last = copy[copy.length - 1];
-        if (last?.role === 'assistant') copy[copy.length - 1] = { ...last, content: displayText };
-        return copy;
-      });
+      const publishReply = () => writeReply(displayText);
       publishReply();
+      applyDonePayload(completion, {
+        onNotesSaved,
+        onActionError: (errors) => {
+          setValidationErrors(errors.map(message => ({ field: 'action', message })));
+          setTimeout(() => setValidationErrors([]), 8000);
+        },
+      });
       if (coachRefreshRequested(completion) && onRefreshCoachSnapshot && !controller.signal.aborted &&
           token === localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) {
         try {
@@ -459,7 +426,7 @@ export function useCoachChat({
           if (typeof refreshedId === 'string' && refreshedId) {
             await askCoachBrain({ userId, authToken: token, snapshotId, coachSnapshotId: refreshedId, snapshot,
               conversationId: completion?.conversation_id || conversationIdRef?.current || undefined,
-              threadHistory: [...msgs, { role: 'user', content: messageText, attachments: filesToSend }, { role: 'assistant', content: displayText }],
+              threadHistory: [...history, { role: 'user', content: messageText || '(uploaded files)', attachments: filesToSend }, { role: 'assistant', content: displayText }],
               signal: controller.signal, source: 'typed', answerOnly: true, contextRefreshContinuation: true,
               onBrainAnswer: answer => {
                 if (stale() || controller.signal.aborted || token !== localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) return;
@@ -467,8 +434,8 @@ export function useCoachChat({
                 publishReply();
               },
             }, `Use the newly saved Coach snapshot to finish answering this question: ${messageText}`);
-          } else if (refreshedId === null) {
-            displayText += '\n\nCoach location could not be refreshed. The previous observation is still the only available location; check the location status before relying on nearby advice.';
+          } else if (typeof refreshedId === 'object') {
+            displayText += '\n\n' + coachRefreshNotice(refreshedId);
             publishReply();
           }
         } catch {
@@ -487,10 +454,10 @@ export function useCoachChat({
       }
     } catch (err: unknown) {
       if (stale()) return;
-      const error = err as Error;
-      if (error.name !== 'AbortError') {
-        setMsgs((m) => [...m.slice(0, -1), { role: "assistant", content: `Connection error: ${error.message}` }]);
-      }
+      if (token !== localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) return;
+      const message = controller.signal.aborted ? 'Reply stopped.'
+        : err instanceof Error && err.message === 'coach_timeout' ? 'Coach took too long to reply.' : 'Connection interrupted.';
+      writeReply(`${message} Check saved changes before trying again.`, 'failed');
     } finally {
       // Fenced: a stale stream's teardown must not reset a newer stream's flag;
       // the identity-change cleanup already cleared it for the stale one.
@@ -501,6 +468,8 @@ export function useCoachChat({
     }
   }, [
     attachments,
+    compressingFiles.size,
+    _isChatLoaded,
     isStreaming,
     msgs,
     userId,
@@ -519,6 +488,7 @@ export function useCoachChat({
   ]);
 
   return {
+    threadIdentity,
     messages: msgs,
     setMessages: setMsgs,
     isMessagesLoaded: _isChatLoaded,

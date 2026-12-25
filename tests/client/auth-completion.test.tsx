@@ -22,9 +22,9 @@ const { RunSetupProvider } = await import('@/contexts/run-setup-context');
 const { queryClient: unusedClient } = await import('@/lib/queryClient');
 
 const fixture = (id: string): AuthApiResponse => ({ token: `synthetic-${id}`, user: { userId: id, email: `${id}@example.invalid` } });
-const activeSessionId = '11111111-1111-4111-8111-111111111111';
-const sessionConflict = { error: 'session_already_active', activeSessionId,
+const legacyConflict = { error: 'session_already_active', activeSessionId: '11111111-1111-4111-8111-111111111111',
   message: 'You already have an active session. You can close your other sessions and sign in here.' };
+const legacyGuidance = 'Another session is active. Sign out on your other device and try again.';
 const response = (body: unknown, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -84,9 +84,14 @@ describe('VP-002 shared login completion', () => {
     jest.mocked(fetch).mockResolvedValue(response(fixture('google')));
     mount(true, true); await flush();
     expect(screen.getByTestId('identity')).toHaveTextContent('google');
-    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, request] = jest.mocked(fetch).mock.calls[0];
+    expect(url).toBe(API_ROUTES.AUTH.GOOGLE_CALLBACK);
+    expect(JSON.parse(request!.body as string)).toEqual({
+      code: 'fixture-code', state: 'fixture-state', recoveryProof: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(screen.getByText('Protected strategy fixture')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
   it('keeps new users signed out through failed terms, then completes on explicit retry', async () => {
     const canonical = { ...fixture('new'), sessionId: 'new-session', settingsRevision: 1,
@@ -120,35 +125,27 @@ describe('VP-002 shared login completion', () => {
     expect(fetch).toHaveBeenCalledTimes(1); expect(auth.isAuthenticated).toBe(false);
     expect(screen.queryByRole('button', { name: 'Close other sessions and sign in' })).not.toBeInTheDocument();
   });
-  it('shows the existing-session warning after Google sign-in without retrying or storing a token', async () => {
-    jest.mocked(fetch).mockResolvedValue(response(sessionConflict, 409));
+  it('returns to sign-in after a legacy Google conflict without replaying the callback', async () => {
+    jest.mocked(fetch).mockResolvedValue(response(legacyConflict, 409));
     mount(true, true); await flush();
-    expect(screen.getByRole('alert')).toHaveTextContent(sessionConflict.message);
-    expect(screen.getByRole('button', { name: 'Close other sessions and sign in' })).toBeEnabled();
-    expect(screen.getByText(/Google will verify your account again/)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(legacyGuidance);
+    expect(screen.queryByRole('button', { name: /Close other sessions/i })).not.toBeInTheDocument();
+    expect(auth.pendingLoginCount).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Sign In' }));
+    expect(screen.getByText('Sign in fixture')).toBeInTheDocument();
     await act(async () => { jest.advanceTimersByTime(60 * 60 * 1000); });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(auth.isAuthenticated).toBe(false);
     expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBeNull();
   });
-  it('holds duplicate Google replacement clicks without exchanging the consumed callback again', async () => {
-    jest.mocked(fetch).mockResolvedValue(response(sessionConflict, 409));
-    mount(true, true); await flush();
-    const replace = screen.getByRole('button', { name: 'Close other sessions and sign in' });
-    fireEvent.click(replace);
-    fireEvent.click(replace);
-    expect(screen.getByRole('button', { name: 'Opening Google…' })).toBeDisabled();
-    await flush();
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(auth.isAuthenticated).toBe(false);
-  });
   it.each([
-    [400, sessionConflict],
-    [401, sessionConflict],
-    [409, { ...sessionConflict, error: 'ACCOUNT_CONFLICT' }],
-    [409, { ...sessionConflict, activeSessionId: undefined }],
-    [409, { ...sessionConflict, activeSessionId: 'invalid-session' }],
-  ])('does not expose replacement metadata for an unverified conflict (%s, %j)', async (status, body) => {
+    [400, legacyConflict],
+    [401, legacyConflict],
+    [409, legacyConflict],
+    [409, { ...legacyConflict, error: 'ACCOUNT_CONFLICT' }],
+    [409, { ...legacyConflict, activeSessionId: undefined }],
+    [409, { ...legacyConflict, activeSessionId: 'invalid-session' }],
+  ])('never returns session metadata from a rejected login (%s, %j)', async (status, body) => {
     jest.mocked(fetch).mockResolvedValue(response(body, status));
     mount(); await flush();
     let result!: Awaited<ReturnType<typeof auth.login>>;
@@ -168,6 +165,8 @@ describe('VP-002 shared login completion', () => {
   it('retains recovery for an ambiguous successful exchange missing its token', async () => {
     jest.mocked(fetch).mockResolvedValue(response({ user: fixture('bad').user }));
     mount(true); await flush();
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(jest.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([API_ROUTES.AUTH.GOOGLE_CALLBACK, API_ROUTES.AUTH.LOGIN_RECOVERY]);
     expect(screen.getByRole('alert')).toHaveTextContent('could not confirm your sign-in');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(auth.isAuthenticated).toBe(false);
@@ -418,7 +417,7 @@ describe('returning to a saved session', () => {
   });
 });
 
-describe('sign-in entry preserves existing sessions', () => {
+describe('sign-in and saved session recovery', () => {
   function mountSignIn() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
     clients.push(client);
@@ -449,70 +448,82 @@ describe('sign-in entry preserves existing sessions', () => {
     expect(closeAllSSE).not.toHaveBeenCalled();
   });
 
-  it('offers explicit replacement in the password form without authenticating or automatically retrying', async () => {
-    jest.mocked(fetch).mockResolvedValue(response(sessionConflict, 409));
+  it('handles a legacy password conflict without prompting for confirmation or automatically retrying', async () => {
+    jest.mocked(fetch).mockResolvedValue(response(legacyConflict, 409));
     mountSignIn(); await flush();
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'driver@example.invalid' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'synthetic-only' } });
     await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form')!); });
-    expect(screen.getByRole('alert')).toHaveTextContent(sessionConflict.message);
-    expect(screen.getByRole('button', { name: 'Close other sessions and sign in' })).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(legacyGuidance);
+    expect(screen.queryByRole('button', { name: /Close other sessions/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
+    expect(auth.pendingLoginCount).toBe(0);
     await act(async () => { jest.advanceTimersByTime(60 * 60 * 1000); });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(auth.isAuthenticated).toBe(false);
     expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBeNull();
   });
 
-  it('rechecks credentials with a fresh proof only on explicit replacement and guards duplicate clicks', async () => {
-    const replacement = deferred<Response>();
-    jest.mocked(fetch).mockResolvedValueOnce(response(sessionConflict, 409)).mockReturnValueOnce(replacement.promise);
+  it('signs in with one password request and guards duplicate submissions', async () => {
+    const login = deferred<Response>();
+    jest.mocked(fetch).mockReturnValueOnce(login.promise);
     mountSignIn(); await flush();
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'driver@example.invalid' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'synthetic-only' } });
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form')!); });
-    const first = JSON.parse(jest.mocked(fetch).mock.calls[0][1]!.body as string);
-    expect(first).not.toHaveProperty('replaceSessionId');
-    const replace = screen.getByRole('button', { name: 'Close other sessions and sign in' });
-    await act(async () => { fireEvent.click(replace); fireEvent.click(replace); });
-    expect(fetch).toHaveBeenCalledTimes(2);
-    const retry = JSON.parse(jest.mocked(fetch).mock.calls[1][1]!.body as string);
-    expect(retry).toEqual(expect.objectContaining({ email: 'driver@example.invalid', password: 'synthetic-only', replaceSessionId: activeSessionId }));
-    expect(retry.recoveryProof).not.toBe(first.recoveryProof);
-    expect(retry.recoveryProof).toMatch(/^[a-f0-9]{64}$/);
+    const form = screen.getByRole('button', { name: 'Sign In' }).closest('form')!;
+    await act(async () => { fireEvent.submit(form); fireEvent.submit(form); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, request] = jest.mocked(fetch).mock.calls[0];
+    expect(url).toBe(API_ROUTES.AUTH.LOGIN);
+    expect(JSON.parse(request!.body as string)).toEqual({
+      email: 'driver@example.invalid', password: 'synthetic-only', recoveryProof: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
     expect(JSON.stringify(localStorage)).not.toContain('synthetic-only');
     expect(JSON.stringify(sessionStorage)).not.toContain('synthetic-only');
     expect(auth.isAuthenticated).toBe(false);
-    await act(async () => { replacement.resolve(response(fixture('driver'))); });
+    await act(async () => { login.resolve(response({ ...fixture('driver'), sessionId: 'new-session' })); });
     expect(screen.getByText('Existing Strategy fixture')).toBeInTheDocument();
     expect(auth.user?.userId).toBe('driver');
+    expect(auth.sessionId).toBe('new-session');
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['Email', 'Password'])('clears replacement consent when %s changes', async label => {
-    jest.mocked(fetch).mockResolvedValue(response(sessionConflict, 409));
+  it('ignores a delayed error for credentials that were edited while signing in', async () => {
+    const login = deferred<Response>();
+    jest.mocked(fetch).mockReturnValueOnce(login.promise);
     mountSignIn(); await flush();
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'driver@example.invalid' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'synthetic-only' } });
     await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form')!); });
-    expect(screen.getByRole('button', { name: 'Close other sessions and sign in' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'changed-password' } });
+    await act(async () => { login.resolve(response({ message: 'Invalid email or password' }, 401)); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
+    expect(auth.isAuthenticated).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['Email', 'Password'])('clears stale errors when %s changes and retries with a fresh proof', async label => {
+    const userId = label === 'Email' ? 'other' : 'driver';
+    jest.mocked(fetch).mockResolvedValueOnce(response(legacyConflict, 409)).mockResolvedValueOnce(response(fixture(userId)));
+    mountSignIn(); await flush();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'driver@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'synthetic-only' } });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form')!); });
+    expect(screen.getByRole('alert')).toHaveTextContent(legacyGuidance);
     fireEvent.change(screen.getByLabelText(label), { target: { value: label === 'Email' ? 'other@example.invalid' : 'changed-password' } });
-    expect(screen.queryByRole('button', { name: 'Close other sessions and sign in' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form')!); });
+    const first = JSON.parse(jest.mocked(fetch).mock.calls[0][1]!.body as string);
     const retry = JSON.parse(jest.mocked(fetch).mock.calls[1][1]!.body as string);
-    expect(retry).not.toHaveProperty('replaceSessionId');
-  });
-
-  it('leaves replacement consent out of an ordinary password retry', async () => {
-    jest.mocked(fetch).mockResolvedValue(response(sessionConflict, 409));
-    mountSignIn(); await flush();
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'driver@example.invalid' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'synthetic-only' } });
-    const submit = async () => act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Sign In' }).closest('form')!); });
-    await submit();
-    await submit();
+    expect(retry).toEqual({
+      email: label === 'Email' ? 'other@example.invalid' : 'driver@example.invalid',
+      password: label === 'Password' ? 'changed-password' : 'synthetic-only',
+      recoveryProof: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(retry.recoveryProof).not.toBe(first.recoveryProof);
     expect(fetch).toHaveBeenCalledTimes(2);
-    for (const [_url, request] of jest.mocked(fetch).mock.calls) {
-      expect(JSON.parse(request!.body as string)).not.toHaveProperty('replaceSessionId');
-    }
+    expect(screen.getByText('Existing Strategy fixture')).toBeInTheDocument();
+    expect(auth.user?.userId).toBe(userId);
   });
 });

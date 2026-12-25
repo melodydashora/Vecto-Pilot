@@ -62,12 +62,22 @@ export async function failLoginAttempt(db, attempt) {
     .where(and(attemptWhere(attempt), eq(auth_login_attempts.status, 'processing')));
 }
 
-export async function recoverLoginAttempt(db, proof) {
+async function blockLateArrival(tx, hash) {
+  const now = new Date();
+  await tx.insert(auth_login_attempts).values({ proof_hash: hash, attempt_id: randomUUID(), method: 'cancel',
+    status: 'cancelled', created_at: now, expires_at: new Date(now.getTime() + LOGIN_ATTEMPT_WINDOW_MS) })
+    .onConflictDoNothing({ target: auth_login_attempts.proof_hash });
+}
+
+export async function recoverLoginAttempt(db, proof, { endIfMissing = false } = {}) {
   const hash = proofHash(proof);
   return db.transaction(async tx => {
+    // A lost request can leave a browser waiting forever. The unique proof
+    // decides the race: block only a request that has not claimed it yet.
+    // Never cancel a processing or completed login during recovery.
+    if (endIfMissing) await blockLateArrival(tx, hash);
     const [attempt] = await lockAttempt(tx, hash);
-    // The original HTTP request may not have arrived yet. Missing is not proof
-    // it failed; only explicit cancellation can make abandoning the proof safe.
+    // Ordinary lookups must leave a delayed original request free to arrive.
     if (!attempt) return pending();
     if (attempt.status === 'processing') {
       if (new Date(attempt.expires_at).getTime() > Date.now()) return pending();
@@ -92,15 +102,12 @@ export async function recoverLoginAttempt(db, proof) {
 export async function cancelLoginAttempt(db, proof) {
   const hash = proofHash(proof);
   return db.transaction(async tx => {
-    const now = new Date();
-    await tx.insert(auth_login_attempts).values({ proof_hash: hash, attempt_id: randomUUID(), method: 'cancel',
-      status: 'cancelled', created_at: now, expires_at: new Date(now.getTime() + LOGIN_ATTEMPT_WINDOW_MS) })
-      .onConflictDoNothing({ target: auth_login_attempts.proof_hash });
+    await blockLateArrival(tx, hash);
     const [attempt] = await lockAttempt(tx, hash);
     if (attempt.status === 'completed') {
       // Conditional UPDATE takes the same owner lock. A delayed cancellation
       // cannot revoke a different session that has since been established.
-      await tx.update(users).set({ session_id: null, current_snapshot_id: null, current_main_run_id: null, updated_at: now })
+      await tx.update(users).set({ session_id: null, current_snapshot_id: null, current_main_run_id: null, updated_at: new Date() })
         .where(and(eq(users.user_id, attempt.user_id), eq(users.session_id, attempt.session_id)));
     }
     await tx.update(auth_login_attempts).set({ status: 'cancelled' }).where(attemptWhere(attempt));

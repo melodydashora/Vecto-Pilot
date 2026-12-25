@@ -144,8 +144,8 @@ export default function RideshareIntelTab() {
     sprawl: {
       bg: "from-amber-50 to-orange-50",
       border: "border-amber-200",
-      text: "text-amber-700",
-      badge: "bg-amber-100 text-amber-700 border-amber-300",
+      text: "text-amber-800",
+      badge: "bg-amber-100 text-amber-800 border-amber-300",
     },
     dense: {
       bg: "from-blue-50 to-indigo-50",
@@ -173,11 +173,11 @@ export default function RideshareIntelTab() {
       <div className="text-center max-w-2xl mx-auto">
         <div className="flex items-center justify-center gap-2 mb-2">
           <Target className="w-6 h-6 text-amber-600" />
-          <h1 className="text-2xl font-bold text-gray-900">
+          <h1 className="text-2xl font-bold text-foreground">
             Market Intelligence
           </h1>
         </div>
-        <p className="text-gray-600">
+        <p className="text-slate-600 dark:text-slate-300">
           Location-aware insights, zone strategies, and profitability tools for
           your market.
         </p>
@@ -203,14 +203,14 @@ export default function RideshareIntelTab() {
                     </div>
                   ) : (
                     <>
-                      <h2 className="text-xl font-bold text-gray-900">
+                      <h2 className="text-xl font-bold text-slate-900">
                         {city}, {state}
                       </h2>
                       <div className="flex items-center gap-2 mt-1">
                         <Badge variant="outline" className={colors.badge}>
                           {archetypeInfo?.name || 'Unknown Market'}
                         </Badge>
-                        <span className="text-sm text-gray-500">Market</span>
+                        <span className="text-sm text-slate-600">Market</span>
                       </div>
                     </>
                   )}
@@ -258,7 +258,7 @@ export default function RideshareIntelTab() {
                   {safety.length > 0 && (
                     <Badge
                       variant="outline"
-                      className="bg-rose-100 text-rose-700 border-rose-200 text-xs"
+                      className="bg-rose-100 text-rose-800 border-rose-200 text-xs"
                     >
                       🛡️ {safety.length} Safety Tips
                     </Badge>
@@ -274,7 +274,7 @@ export default function RideshareIntelTab() {
       {regionType && (
         <Card className="shadow-lg border-indigo-200 overflow-hidden">
           <CardHeader
-            className="bg-gradient-to-r from-indigo-50 to-purple-50 border-b border-indigo-100 cursor-pointer"
+            className="bg-gradient-to-r from-indigo-50 to-purple-50 text-slate-900 border-b border-indigo-100 cursor-pointer"
             onClick={() => toggleSection("marketPosition")}
           >
             <div className="flex items-center justify-between">
@@ -296,6 +296,7 @@ export default function RideshareIntelTab() {
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
                     <Badge
+                      variant="outline"
                       className={`text-sm px-3 py-1 ${
                         regionType === "Core"
                           ? "bg-green-100 text-green-800 border-green-300"
@@ -318,10 +319,10 @@ export default function RideshareIntelTab() {
                   </div>
 
                   {marketAnchor && city !== marketAnchor && (
-                    <p className="text-sm text-gray-600">
+                    <p className="text-sm text-slate-600 dark:text-slate-300">
                       <span className="font-medium">{city}</span> is a{" "}
                       {regionType?.toLowerCase()} city within the{" "}
-                      <span className="font-semibold text-indigo-700">
+                      <span className="font-semibold text-indigo-700 dark:text-indigo-300">
                         {marketAnchor}
                       </span>{" "}
                       market.
@@ -329,7 +330,7 @@ export default function RideshareIntelTab() {
                   )}
 
                   {marketAnchor && city === marketAnchor && (
-                    <p className="text-sm text-gray-600">
+                    <p className="text-sm text-slate-600 dark:text-slate-300">
                       <span className="font-medium">{city}</span> is the core
                       anchor of this market.
                     </p>
@@ -344,7 +345,7 @@ export default function RideshareIntelTab() {
                       <span className="text-xs bg-green-50 text-green-700 px-2 py-1 rounded">
                         {marketStats.core_count} core
                       </span>
-                      <span className="text-xs bg-amber-50 text-amber-700 px-2 py-1 rounded">
+                      <span className="text-xs bg-amber-50 text-amber-800 px-2 py-1 rounded">
                         {marketStats.satellite_count} satellite
                       </span>
                       {parseInt(marketStats.rural_count) > 0 && (
@@ -377,7 +378,7 @@ export default function RideshareIntelTab() {
                               : "text-red-600"
                         }`}
                       />
-                      <span className="font-semibold text-gray-900">
+                      <span className="font-semibold text-slate-900">
                         Deadhead Risk:{" "}
                         {deadheadRisk.level.charAt(0).toUpperCase() +
                           deadheadRisk.level.slice(1)}
@@ -428,7 +429,7 @@ export default function RideshareIntelTab() {
       {isLoading && (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="w-8 h-8 animate-spin text-amber-600" />
-          <span className="ml-3 text-gray-600">
+          <span className="ml-3 text-slate-600 dark:text-slate-300">
             Loading market intelligence...
           </span>
         </div>
@@ -451,10 +452,10 @@ export default function RideshareIntelTab() {
         <Card className="border-gray-200">
           <CardContent className="p-8 text-center">
             <Globe className="w-12 h-12 mx-auto mb-4 text-gray-300" />
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+            <h3 className="text-lg font-semibold text-foreground mb-2">
               No Intelligence Available Yet
             </h3>
-            <p className="text-gray-600 max-w-md mx-auto">
+            <p className="text-slate-600 dark:text-slate-300 max-w-md mx-auto">
               We're still building intelligence for <strong>{city}</strong>.
               Check back soon, or explore the universal zone logic and
               calculator below!
@@ -469,18 +470,18 @@ export default function RideshareIntelTab() {
       {/* Strategic Principles */}
       <Card className="shadow-lg border-gray-200">
         <CardHeader
-          className="cursor-pointer hover:bg-gray-50 transition-colors"
+          className="cursor-pointer hover:bg-muted transition-colors"
           onClick={() => toggleSection("strategies")}
         >
           <div className="flex items-center justify-between">
             <CardTitle className="text-lg flex items-center gap-2">
-              <Target className="w-5 h-5 text-gray-600" />
+              <Target className="w-5 h-5 text-slate-600 dark:text-slate-300" />
               Strategic Principles
             </CardTitle>
             {expandedSections.strategies ? (
-              <ChevronUp className="w-5 h-5 text-gray-400" />
+              <ChevronUp className="w-5 h-5 text-slate-600 dark:text-slate-300" />
             ) : (
-              <ChevronDown className="w-5 h-5 text-gray-400" />
+              <ChevronDown className="w-5 h-5 text-slate-600 dark:text-slate-300" />
             )}
           </div>
         </CardHeader>
@@ -494,19 +495,19 @@ export default function RideshareIntelTab() {
       {/* Deadhead Calculator */}
       <div className="space-y-2">
         <div
-          className="flex items-center justify-between cursor-pointer p-2 hover:bg-gray-50 rounded-lg transition-colors"
+          className="flex items-center justify-between cursor-pointer p-2 hover:bg-muted rounded-lg transition-colors"
           onClick={() => toggleSection("calculator")}
         >
           <div className="flex items-center gap-2">
-            <Lightbulb className="w-5 h-5 text-gray-600" />
-            <h3 className="text-lg font-semibold text-gray-900">
+            <Lightbulb className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+            <h3 className="text-lg font-semibold text-foreground">
               Profitability Tools
             </h3>
           </div>
           {expandedSections.calculator ? (
-            <ChevronUp className="w-5 h-5 text-gray-400" />
+            <ChevronUp className="w-5 h-5 text-slate-600 dark:text-slate-300" />
           ) : (
-            <ChevronDown className="w-5 h-5 text-gray-400" />
+            <ChevronDown className="w-5 h-5 text-slate-600 dark:text-slate-300" />
           )}
         </div>
         {expandedSections.calculator && (
@@ -531,14 +532,14 @@ export default function RideshareIntelTab() {
       {zones.length > 0 && (
         <Card className="shadow-lg border-emerald-200">
           <CardHeader
-            className="bg-gradient-to-r from-emerald-50 to-teal-50 border-b border-emerald-100 cursor-pointer"
+            className="bg-gradient-to-r from-emerald-50 to-teal-50 text-slate-900 border-b border-emerald-100 cursor-pointer"
             onClick={() => toggleSection("zones")}
           >
             <div className="flex items-center justify-between">
               <CardTitle className="text-lg flex items-center gap-2">
                 <MapPin className="w-5 h-5 text-emerald-600" />
                 {city} Zone Intelligence
-                <Badge variant="secondary" className="ml-2">
+                <Badge variant="secondary" className="ml-2 bg-yellow-400 text-slate-900 hover:bg-yellow-300">
                   {zones.length}
                 </Badge>
               </CardTitle>
@@ -572,7 +573,7 @@ export default function RideshareIntelTab() {
       {safety.length > 0 && (
         <Card className="shadow-lg border-rose-200">
           <CardHeader
-            className="bg-gradient-to-r from-rose-50 to-red-50 border-b border-rose-100 cursor-pointer"
+            className="bg-gradient-to-r from-rose-50 to-red-50 text-slate-900 border-b border-rose-100 cursor-pointer"
             onClick={() => toggleSection("safety")}
           >
             <div className="flex items-center justify-between">
@@ -581,7 +582,7 @@ export default function RideshareIntelTab() {
                 Safety Information
                 <Badge
                   variant="secondary"
-                  className="bg-rose-100 text-rose-700 ml-2"
+                  className="bg-rose-100 text-rose-800 ml-2"
                 >
                   {safety.length}
                 </Badge>
@@ -610,7 +611,7 @@ export default function RideshareIntelTab() {
                         {item.neighborhoods.map((n, i) => (
                           <span
                             key={i}
-                            className="text-xs bg-rose-50 text-rose-700 px-2 py-1 rounded"
+                            className="text-xs bg-rose-50 text-rose-800 px-2 py-1 rounded"
                           >
                             {n}
                           </span>
@@ -629,7 +630,7 @@ export default function RideshareIntelTab() {
       {airport.length > 0 && (
         <Card className="shadow-lg border-sky-200">
           <CardHeader
-            className="bg-gradient-to-r from-sky-50 to-blue-50 border-b border-sky-100 cursor-pointer"
+            className="bg-gradient-to-r from-sky-50 to-blue-50 text-slate-900 border-b border-sky-100 cursor-pointer"
             onClick={() => toggleSection("airport")}
           >
             <div className="flex items-center justify-between">
@@ -638,7 +639,7 @@ export default function RideshareIntelTab() {
                 Airport Intelligence
                 <Badge
                   variant="secondary"
-                  className="bg-sky-100 text-sky-700 ml-2"
+                  className="bg-sky-100 text-sky-800 ml-2"
                 >
                   {airport.length}
                 </Badge>
@@ -672,21 +673,21 @@ export default function RideshareIntelTab() {
       {regulatory.length > 0 && (
         <Card className="shadow-lg border-gray-200">
           <CardHeader
-            className="cursor-pointer hover:bg-gray-50 transition-colors"
+            className="cursor-pointer hover:bg-muted transition-colors"
             onClick={() => toggleSection("regulatory")}
           >
             <div className="flex items-center justify-between">
               <CardTitle className="text-lg flex items-center gap-2">
-                <AlertCircle className="w-5 h-5 text-gray-600" />
+                <AlertCircle className="w-5 h-5 text-slate-600 dark:text-slate-300" />
                 Regulatory Context
-                <Badge variant="secondary" className="ml-2">
+                <Badge variant="secondary" className="ml-2 bg-yellow-400 text-slate-900 hover:bg-yellow-300">
                   {regulatory.length}
                 </Badge>
               </CardTitle>
               {expandedSections.regulatory ? (
-                <ChevronUp className="w-5 h-5 text-gray-400" />
+                <ChevronUp className="w-5 h-5 text-slate-600 dark:text-slate-300" />
               ) : (
-                <ChevronDown className="w-5 h-5 text-gray-400" />
+                <ChevronDown className="w-5 h-5 text-slate-600 dark:text-slate-300" />
               )}
             </div>
           </CardHeader>
@@ -699,11 +700,11 @@ export default function RideshareIntelTab() {
                     className="bg-gray-50 border border-gray-200 rounded-lg p-4"
                   >
                     <div className="flex items-center gap-2 mb-2">
-                      <h4 className="font-semibold text-gray-900">
+                      <h4 className="font-semibold text-slate-900">
                         {item.title}
                       </h4>
                       {item.platform !== "both" && (
-                        <Badge variant="outline" className="text-xs capitalize">
+                        <Badge variant="outline" className="text-xs capitalize text-slate-700">
                           {item.platform}
                         </Badge>
                       )}
@@ -721,27 +722,27 @@ export default function RideshareIntelTab() {
       {marketCities.length > 1 && (
         <Card className="shadow-lg border-gray-200">
           <CardHeader
-            className="cursor-pointer hover:bg-gray-50 transition-colors"
+            className="cursor-pointer hover:bg-muted transition-colors"
             onClick={() => toggleSection("marketCities")}
           >
             <div className="flex items-center justify-between">
               <CardTitle className="text-lg flex items-center gap-2">
-                <MapPin className="w-5 h-5 text-gray-600" />
+                <MapPin className="w-5 h-5 text-slate-600 dark:text-slate-300" />
                 Cities in {marketAnchor || "Your"} Market
-                <Badge variant="secondary" className="ml-2">
+                <Badge variant="secondary" className="ml-2 bg-yellow-400 text-slate-900 hover:bg-yellow-300">
                   {marketCities.length} cities
                 </Badge>
               </CardTitle>
               {expandedSections.marketCities ? (
-                <ChevronUp className="w-5 h-5 text-gray-400" />
+                <ChevronUp className="w-5 h-5 text-slate-600 dark:text-slate-300" />
               ) : (
-                <ChevronDown className="w-5 h-5 text-gray-400" />
+                <ChevronDown className="w-5 h-5 text-slate-600 dark:text-slate-300" />
               )}
             </div>
           </CardHeader>
           {expandedSections.marketCities && (
             <CardContent>
-              <p className="text-sm text-gray-500 mb-4">
+              <p className="text-sm text-slate-600 dark:text-slate-300 mb-4">
                 These cities share the same rideshare market. Rides between them
                 typically have good return trip opportunities.
               </p>
@@ -760,7 +761,7 @@ export default function RideshareIntelTab() {
                     }`}
                   >
                     <div className="font-medium text-gray-900">{mc.city}</div>
-                    <div className="text-xs text-gray-500">
+                    <div className="text-xs text-slate-600">
                       {mc.region_type || "Unknown"}
                     </div>
                   </div>
@@ -775,21 +776,21 @@ export default function RideshareIntelTab() {
       {markets.length > 0 && (
         <Card className="shadow-lg border-gray-200">
           <CardHeader
-            className="cursor-pointer hover:bg-gray-50 transition-colors"
+            className="cursor-pointer hover:bg-muted transition-colors"
             onClick={() => toggleSection("available")}
           >
             <div className="flex items-center justify-between">
               <CardTitle className="text-lg flex items-center gap-2">
-                <Globe className="w-5 h-5 text-gray-600" />
+                <Globe className="w-5 h-5 text-slate-600 dark:text-slate-300" />
                 Markets with Intelligence
-                <Badge variant="secondary" className="ml-2">
+                <Badge variant="secondary" className="ml-2 bg-yellow-400 text-slate-900 hover:bg-yellow-300">
                   {markets.length} markets
                 </Badge>
               </CardTitle>
               {expandedSections.available ? (
-                <ChevronUp className="w-5 h-5 text-gray-400" />
+                <ChevronUp className="w-5 h-5 text-slate-600 dark:text-slate-300" />
               ) : (
-                <ChevronDown className="w-5 h-5 text-gray-400" />
+                <ChevronDown className="w-5 h-5 text-slate-600 dark:text-slate-300" />
               )}
             </div>
           </CardHeader>
@@ -797,7 +798,7 @@ export default function RideshareIntelTab() {
             <CardContent>
               {marketsLoading ? (
                 <div className="flex items-center justify-center py-4">
-                  <Loader2 className="w-5 h-5 animate-spin text-gray-400" />
+                  <Loader2 className="w-5 h-5 animate-spin text-slate-600 dark:text-slate-300" />
                 </div>
               ) : (
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -813,7 +814,7 @@ export default function RideshareIntelTab() {
                       <div className="font-medium text-gray-900 text-sm">
                         {m.market}
                       </div>
-                      <div className="flex items-center gap-2 mt-1 text-xs text-gray-500">
+                      <div className="flex items-center gap-2 mt-1 text-xs text-slate-600">
                         <span>{m.intel_count} items</span>
                         {m.zone_count > 0 && (
                           <span>• {m.zone_count} zones</span>
@@ -829,7 +830,7 @@ export default function RideshareIntelTab() {
       )}
 
       {/* Footer */}
-      <div className="text-center text-gray-400 text-xs pt-4">
+      <div className="text-center text-slate-600 dark:text-slate-300 text-xs pt-4">
         Market intelligence powered by VectoPilot. Data for planning purposes
         only.
       </div>

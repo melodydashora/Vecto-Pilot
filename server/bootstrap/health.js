@@ -17,9 +17,15 @@ const rootDir = path.join(__dirname, '..', '..');
  */
 export function configureHealthEndpoints(app, distDir, mode) {
   // Primary health check - verifies SPA is ready
+  const clientReady = () => fs.existsSync(path.join(distDir, 'index.html'));
+  app.get('/', (_req, res, next) => {
+    if (!res.locals.rootReadinessProbe) return next();
+    // Keep probe responses out of caches shared with normal browser traffic.
+    res.set('Cache-Control', 'no-store');
+    return clientReady() ? res.status(200).send('READY') : res.status(503).send('NOT READY');
+  });
   app.get('/healthz', (_req, res) => {
-    const indexPath = path.join(distDir, 'index.html');
-    if (fs.existsSync(indexPath)) {
+    if (clientReady()) {
       return res.json({
         ok: true,
         spa: 'ready',

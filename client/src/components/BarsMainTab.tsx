@@ -52,11 +52,11 @@ function getVenueTypeDisplay(type: string): string {
 // Get expense tier display
 function getExpenseTier(level: string | null): { display: string; color: string } {
   switch (level) {
-    case '$$$$': return { display: '$$$$', color: 'text-amber-600 font-bold' };
-    case '$$$': return { display: '$$$', color: 'text-amber-700 font-semibold' };
-    case '$$': return { display: '$$', color: 'text-gray-700' };
-    case '$': return { display: '$', color: 'text-gray-500' };
-    default: return { display: 'Price unknown', color: 'text-gray-500' };
+    case '$$$$': return { display: '$$$$', color: 'text-amber-700 dark:text-amber-300 font-bold' };
+    case '$$$': return { display: '$$$', color: 'text-amber-700 dark:text-amber-300 font-semibold' };
+    case '$$': return { display: '$$', color: 'text-slate-700 dark:text-slate-200' };
+    case '$': return { display: '$', color: 'text-slate-600 dark:text-slate-300' };
+    default: return { display: 'Price unknown', color: 'text-slate-600 dark:text-slate-300' };
   }
 }
 
@@ -95,12 +95,12 @@ export default function BarTab({
   // Loading state
   if (isLoading) {
     return (
-      <Card className="p-6 border-purple-100 bg-purple-50/50">
+      <Card className="p-6 border-purple-100 bg-purple-50 dark:bg-purple-950 dark:border-purple-800">
         <div className="flex items-center gap-3">
-          <Loader className="w-5 h-5 text-purple-600 animate-spin" />
+          <Loader className="w-5 h-5 text-violet-700 dark:text-violet-300 animate-spin" />
           <div>
-            <p className="text-gray-800 font-semibold text-sm">Finding premium bars & lounges...</p>
-            <p className="text-gray-600 text-xs">Checking hours and availability</p>
+            <p className="text-slate-800 dark:text-slate-100 font-semibold text-sm">Finding premium bars & lounges...</p>
+            <p className="text-slate-600 dark:text-slate-300 text-xs">Checking hours and availability</p>
           </div>
         </div>
       </Card>
@@ -110,15 +110,15 @@ export default function BarTab({
   // Error state
   if (error) {
     return (
-      <Card className="p-6 border-red-100 bg-red-50/50">
+      <Card className="p-6 border-red-100 bg-red-50 dark:bg-red-950 dark:border-red-800">
         <div className="flex items-center gap-3">
           <AlertCircle className="w-5 h-5 text-red-600" />
           <div>
-            <p className="text-gray-800 font-semibold text-sm">Failed to load venues</p>
-            <p className="text-gray-600 text-xs">{error.message}</p>
+            <p className="text-slate-800 dark:text-slate-100 font-semibold text-sm">Failed to load venues</p>
+            <p className="text-slate-600 dark:text-slate-300 text-xs">{error.message}</p>
             <button
               onClick={() => refetch()}
-              className="mt-2 text-xs text-purple-600 hover:underline min-h-11 inline-flex items-center"
+              className="mt-2 text-xs text-violet-700 dark:text-violet-300 hover:underline min-h-11 inline-flex items-center"
             >
               Try again
             </button>
@@ -131,14 +131,14 @@ export default function BarTab({
   // No venues
   if (!venueData?.venues || venueData.venues.length === 0) {
     return (
-      <Card className="p-6 border-gray-100">
+      <Card className="p-6 border-slate-200 dark:border-slate-700">
         <div className="flex flex-col items-center text-center py-8">
-          <Wine className="w-12 h-12 text-gray-400 mb-4" />
-          <h3 className="text-lg font-semibold text-gray-700">No venues found</h3>
-          <p className="text-gray-500 mt-2">No bars or lounges found in your area</p>
+          <Wine className="w-12 h-12 text-slate-600 dark:text-slate-400 mb-4" />
+          <h3 className="text-lg font-semibold text-slate-700 dark:text-slate-200">No venues found</h3>
+          <p className="text-slate-600 dark:text-slate-300 mt-2">No bars or lounges found in your area</p>
           <button
             onClick={() => refetch()}
-            className="mt-4 px-4 py-2 min-h-11 text-sm bg-purple-600 text-white rounded-lg hover:bg-purple-700"
+            className="mt-4 px-4 py-2 min-h-11 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700"
           >
             Refresh
           </button>
@@ -214,14 +214,14 @@ export default function BarTab({
   // No venues after filtering
   if (venues.length === 0) {
     return (
-      <Card className="p-6 border-gray-100">
+      <Card className="p-6 border-slate-200 dark:border-slate-700">
         <div className="flex flex-col items-center text-center py-8">
-          <Wine className="w-12 h-12 text-gray-400 mb-4" />
-          <h3 className="text-lg font-semibold text-gray-700">No venues with hours</h3>
-          <p className="text-gray-500 mt-2">No bars with business hours found in your area</p>
+          <Wine className="w-12 h-12 text-slate-600 dark:text-slate-400 mb-4" />
+          <h3 className="text-lg font-semibold text-slate-700 dark:text-slate-200">No venues with hours</h3>
+          <p className="text-slate-600 dark:text-slate-300 mt-2">No bars with business hours found in your area</p>
           <button
             onClick={() => refetch()}
-            className="mt-4 px-4 py-2 min-h-11 text-sm bg-purple-600 text-white rounded-lg hover:bg-purple-700"
+            className="mt-4 px-4 py-2 min-h-11 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700"
           >
             Refresh
           </button>
@@ -235,16 +235,16 @@ export default function BarTab({
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Wine className="w-5 h-5 text-purple-600" />
-          <h2 className="text-lg font-semibold text-gray-800">Lounges & Bars</h2>
-          <Badge variant="outline" className="border-green-500 text-green-600">
+          <Wine className="w-5 h-5 text-violet-700 dark:text-violet-300" />
+          <h2 className="text-lg font-semibold text-slate-800 dark:text-slate-100">Lounges & Bars</h2>
+          <Badge variant="outline" className="border-green-500 text-green-800 dark:text-green-300">
             <span className="w-2 h-2 bg-green-500 rounded-full mr-1"></span>
             {venues.filter(v => v.isOpen).length} open
           </Badge>
         </div>
         <button
           onClick={() => refetch()}
-          className="text-xs text-purple-600 hover:underline"
+          className="text-xs text-violet-700 dark:text-violet-300 hover:underline"
         >
           Refresh
         </button>
@@ -254,14 +254,14 @@ export default function BarTab({
       <div className="grid grid-cols-2 gap-2">
         {/* Late Night Venues - Open with time to work */}
         {lateNightVenues.length > 0 && (
-          <Card className="border-green-200 bg-green-50/50 p-3">
+          <Card className="border-green-200 bg-green-50 dark:bg-green-950 dark:border-green-800 p-3">
             <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-green-600" />
+              <Clock className="w-4 h-4 text-green-800 dark:text-green-300" />
               <div>
-                <span className="text-sm font-medium text-green-800">
+                <span className="text-sm font-medium text-green-800 dark:text-green-300">
                   {lateNightVenues.length} open now
                 </span>
-                <p className="text-xs text-green-600">Hit these first</p>
+                <p className="text-xs text-green-800 dark:text-green-300">Hit these first</p>
               </div>
             </div>
           </Card>
@@ -269,14 +269,14 @@ export default function BarTab({
 
         {/* Last Call Alert */}
         {lastCallVenues.length > 0 && (
-          <Card className="border-orange-200 bg-orange-50/50 p-3">
+          <Card className="border-orange-200 bg-orange-50 dark:bg-orange-950 dark:border-orange-800 p-3">
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-orange-600" />
+              <AlertCircle className="w-4 h-4 text-orange-800 dark:text-orange-300" />
               <div>
-                <span className="text-sm font-medium text-orange-800">
+                <span className="text-sm font-medium text-orange-800 dark:text-orange-300">
                   {lastCallVenues.length} closing soon
                 </span>
-                <p className="text-xs text-orange-600">Last call pickups</p>
+                <p className="text-xs text-orange-800 dark:text-orange-300">Last call pickups</p>
               </div>
             </div>
           </Card>
@@ -294,10 +294,10 @@ export default function BarTab({
               key={idx}
               className={`border transition-all hover:shadow-md ${
                 venue.isOpen
-                  ? "border-green-200 bg-green-50/30"
+                  ? "border-green-200 bg-green-50 dark:bg-green-950 dark:border-green-800"
                   : venue.opensInMinutes !== null && venue.opensInMinutes <= 15
-                  ? "border-yellow-200 bg-yellow-50/30"
-                  : "border-gray-200 bg-gray-50/50 opacity-70"
+                  ? "border-yellow-200 bg-yellow-50 dark:bg-yellow-950 dark:border-yellow-800"
+                  : "border-gray-200 bg-slate-50 dark:bg-slate-900 dark:border-slate-700"
               }`}
             >
               <CardContent className="p-3">
@@ -311,7 +311,7 @@ export default function BarTab({
                   <div className="flex-1 min-w-0">
                     {/* Row 1: Name + Expense Tier */}
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-semibold text-gray-900 truncate">{venue.name}</h4>
+                      <h4 className="font-semibold text-slate-900 dark:text-slate-100 truncate">{venue.name}</h4>
                       <span className={`text-lg ${expenseTier.color} flex-shrink-0`}>
                         {expenseTier.display}
                       </span>
@@ -319,8 +319,8 @@ export default function BarTab({
 
                     {/* Row 2: Address */}
                     <div className="flex items-center gap-1 mt-1">
-                      <MapPin className="w-3 h-3 text-gray-400 flex-shrink-0" />
-                      <span className="text-xs text-gray-600 truncate">{venue.address}</span>
+                      <MapPin className="w-3 h-3 text-slate-600 dark:text-slate-400 flex-shrink-0" />
+                      <span className="text-xs text-slate-600 dark:text-slate-300 truncate">{venue.address}</span>
                     </div>
 
                     {/* Row 3: Phone Number - PROMINENT */}
@@ -331,7 +331,7 @@ export default function BarTab({
                       >
                         <Phone className="w-4 h-4 text-blue-600" />
                         <span className="text-sm font-medium text-blue-700">{venue.phone}</span>
-                        <span className="text-xs text-blue-500 ml-auto">Tap to call</span>
+                        <span className="text-xs text-blue-700 ml-auto">Tap to call</span>
                       </button>
                     )}
 
@@ -340,20 +340,20 @@ export default function BarTab({
                       {/* Today's Hours */}
                       <div className="flex items-center gap-1">
                         <Clock className="w-3 h-3 text-blue-500 flex-shrink-0" />
-                        <span className="text-xs text-gray-700 font-mono">
+                        <span className="text-xs text-slate-700 dark:text-slate-200 font-mono">
                           {venue.hoursToday || (venue.hoursUnknown ? 'Hours not listed' : 'Check hours')}
                         </span>
                       </div>
 
                       {/* Status Badges */}
                       {venue.closingSoon && venue.minutesUntilClose !== null && (
-                        <Badge className="bg-orange-100 text-orange-700 border-0 text-xs">
+                        <Badge className="bg-orange-100 text-orange-800 border-0 text-xs">
                           Closes in {venue.minutesUntilClose}min
                         </Badge>
                       )}
 
                       {venue.opensInMinutes !== null && venue.opensInMinutes <= 15 && (
-                        <Badge className="bg-yellow-100 text-yellow-700 border-0 text-xs">
+                        <Badge className="bg-yellow-100 text-yellow-800 border-0 text-xs">
                           Opens in {venue.opensInMinutes}min
                         </Badge>
                       )}
@@ -361,10 +361,10 @@ export default function BarTab({
                       <Badge
                         className={`text-xs ${
                           venue.isOpen === true
-                            ? "bg-green-100 text-green-700 border-0"
+                            ? "bg-green-100 text-green-800 border-0"
                             : venue.isOpen === false
                             ? "bg-red-100 text-red-700 border-0"
-                            : "bg-gray-100 text-gray-600 border-0"
+                            : "bg-gray-100 text-slate-700 border-0"
                         }`}
                       >
                         {venue.isOpen === true ? "Open Now" : venue.isOpen === false ? "Closed" : "Hours Unknown"}
@@ -374,20 +374,20 @@ export default function BarTab({
                       {venue.crowdLevel && <Badge className={`text-xs border-0 ${
                         venue.crowdLevel === 'high' ? 'bg-purple-100 text-purple-700' :
                         venue.crowdLevel === 'medium' ? 'bg-blue-100 text-blue-700' :
-                        'bg-gray-100 text-gray-600'
+                        'bg-gray-100 text-slate-700'
                       }`}>
                         {venue.crowdLevel} crowd
                       </Badge>}
                     </div>
 
                     {/* Row 5: Actions */}
-                    <div className="flex items-center justify-between mt-3 pt-2 border-t border-gray-100">
-                      <div className="flex items-center gap-2 text-xs text-gray-500">
+                    <div className="flex items-center justify-between mt-3 pt-2 border-t border-slate-200 dark:border-slate-700">
+                      <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                         <span>{getVenueTypeDisplay(venue.type)}</span>
                         {venue.rating && (
                           <>
                             <span>|</span>
-                            <span className="text-amber-600">★ {venue.rating.toFixed(1)}</span>
+                            <span className="text-amber-700 dark:text-amber-300">★ {venue.rating.toFixed(1)}</span>
                           </>
                         )}
                       </div>
@@ -409,7 +409,7 @@ export default function BarTab({
       </div>
 
       {/* Data Source Footer - using camelCase fields */}
-      <div className="text-xs text-gray-400 text-center pt-2">
+      <div className="text-xs text-slate-600 dark:text-slate-400 text-center pt-2">
         Updated {venueData.queryTime} | {venueData.location}
       </div>
     </div>

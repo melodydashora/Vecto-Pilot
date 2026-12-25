@@ -122,9 +122,10 @@ beforeEach(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); });
 
-function mount(initial: { userId: string; snapshotId?: string; coachSnapshotId?: string }) {
+type ChatProps = { userId: string; sessionId?: string; snapshotId?: string; threadSnapshotId?: string; coachSnapshotId?: string };
+function mount(initial: ChatProps) {
   return renderHook(
-    (props: { userId: string; snapshotId?: string; coachSnapshotId?: string }) => useCoachChat({
+    (props: ChatProps) => useCoachChat({
       ...props,
       onStreamDelta: onStreamDelta as unknown as (d: string) => void,
       onStreamComplete: onStreamComplete as unknown as (t: string, m: { userMessage: string }) => void,
@@ -137,6 +138,134 @@ function mount(initial: { userId: string; snapshotId?: string; coachSnapshotId?:
 }
 
 describe('useCoachChat identity fence', () => {
+  it('keeps an early Coach reply across first GPS and admission, then fences a real replacement', async () => {
+    const owner = { userId: 'driver-a', sessionId: 'current', coachSnapshotId: 'coach-only' };
+    localStorage.setItem(key(owner.userId), JSON.stringify({ userId: owner.userId, messages: [{ role: 'user', content: 'Other session' }] }));
+    localStorage.setItem(key(owner.userId, 'source'), JSON.stringify({ ...owner, snapshotId: 'source',
+      messages: [{ role: 'user', content: 'Earlier question' }, { role: 'assistant', content: 'Earlier reply' }] }));
+    const { result, rerender } = mount(owner);
+    expect(result.current.messages).toEqual([]);
+    let pending!: Promise<void>;
+    await act(async () => { pending = result.current.send('Early question'); });
+    rerender({ ...owner, snapshotId: 'source' });
+    rerender({ ...owner, snapshotId: 'clone', threadSnapshotId: 'source' });
+    expect(fetchCalls[0].init.signal?.aborted).toBe(false);
+    await act(async () => {
+      fetchCalls[0].stream.sse({ done: true, response_text: 'Early answer' });
+      fetchCalls[0].stream.end(); await pending;
+    });
+    expect(result.current.messages.map(m => m.content)).toEqual(['Earlier question', 'Earlier reply', 'Early question', 'Early answer']);
+    expect(stored(key(owner.userId, 'source'))).toContain('Early answer');
+    expect(stored(key(owner.userId, 'session:current'))).toBeNull();
+    await act(async () => { pending = result.current.send('Next'); });
+    expect(JSON.parse(String(fetchCalls[1].init.body)).snapshotId).toBe('clone');
+    rerender({ ...owner, snapshotId: 'replacement' });
+    expect(fetchCalls[1].init.signal?.aborted).toBe(true);
+    await act(async () => { fetchCalls[1].stream.end(); await pending; });
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it('keeps provisional conversations separate across sessions of the same driver', async () => {
+    const { result, rerender } = mount({ userId: 'driver-a', sessionId: 'first' });
+    let pending!: Promise<void>;
+    await act(async () => { pending = result.current.send('First session'); });
+    rerender({ userId: 'driver-a', sessionId: 'second' });
+    expect(fetchCalls[0].init.signal?.aborted).toBe(true);
+    await act(async () => { fetchCalls[0].stream.end(); await pending; });
+    expect(result.current.messages).toEqual([]);
+    rerender({ userId: 'driver-a', sessionId: 'second', snapshotId: 'source' });
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it('fits large repeated uploads and a refreshed answer under the JSON limit without losing current files', async () => {
+    const { result } = mount({ userId: 'driver-a', snapshotId: 'source' });
+    const file = (name: string) => ({ name, type: 'text/plain', data: 'data:text/plain;base64,' + 'A'.repeat(6 * 1024 * 1024) });
+    const current = file('current.txt');
+    act(() => result.current.setMessages([
+      { role: 'user', content: 'Older upload', attachments: [file('older.txt')] },
+      { role: 'assistant', content: 'Earlier reply' },
+      { role: 'user', content: 'Recent' }, { role: 'assistant', content: 'Recent reply' },
+    ]));
+    onRefreshCoachSnapshot.mockImplementation(async () => 'fresh');
+    let pending!: Promise<void>;
+    await act(async () => { pending = result.current.send('New upload', [current]); });
+    await act(async () => {
+      fetchCalls[0].stream.sse({ done: true, response_text: 'Checking location.',
+        actions_result: { coach_snapshot_refresh: { requested: true, reason: 'Current location needed' } } });
+      fetchCalls[0].stream.end();
+    });
+    await flush();
+    expect(fetchCalls).toHaveLength(2);
+    for (const { init } of fetchCalls) {
+      const body = String(init.body);
+      expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(10 * 1024 * 1024);
+      const request = JSON.parse(body);
+      expect(request.threadHistory[0].content).toBe('Recent');
+      const latest = request.attachments ?? request.threadHistory.at(-2).attachments;
+      expect(latest[0].data === current.data && latest[0].name === current.name).toBe(true);
+    }
+    await act(async () => {
+      fetchCalls[1].stream.sse({ done: true, response_text: 'Complete.' });
+      fetchCalls[1].stream.end(); await pending;
+    });
+    expect(result.current.messages[0].content).toBe('Older upload');
+    expect(result.current.messages.at(-1)?.content).toContain('Complete.');
+  });
+
+  it('keeps the in-flight reply across admission and sends the next turn with the correct Strategy id', async () => {
+    const { result, rerender } = mount({ userId: 'driver-a', snapshotId: 'upstream', threadSnapshotId: 'upstream' });
+    let pending!: Promise<void>;
+    await act(async () => { pending = result.current.send('Question before admission'); });
+    rerender({ userId: 'driver-a', snapshotId: 'clone', threadSnapshotId: 'upstream' });
+    expect(fetchCalls[0].init.signal?.aborted).toBe(false);
+    await act(async () => {
+      fetchCalls[0].stream.sse({ done: true, response_text: 'Still here' });
+      fetchCalls[0].stream.end(); await pending;
+    });
+    expect(result.current.messages.at(-1)?.content).toBe('Still here');
+    await act(async () => { pending = result.current.send('Next question'); });
+    expect(JSON.parse(String(fetchCalls[1].init.body))).toMatchObject({
+      snapshotId: 'clone', threadHistory: [{ content: 'Question before admission' }, { content: 'Still here' }],
+    });
+    await act(async () => { fetchCalls[1].stream.sse({ done: true, response_text: 'Next reply' }); fetchCalls[1].stream.end(); await pending; });
+    expect(stored(key('driver-a', 'clone'))).toBeNull();
+  });
+
+  it('never treats failed or partial text as a spoken reply, saved action or future context', async () => {
+    const { result } = mount({ userId: 'driver-a', snapshotId: 'source' });
+    let pending!: Promise<void>;
+    await act(async () => { pending = result.current.send('Remember this'); });
+    await act(async () => {
+      fetchCalls[0].stream.sse({ delta: 'I saved it' });
+      fetchCalls[0].stream.sse({ done: true, code: 'coach_unavailable', error: 'Try later', actions_result: { saved: 1 } });
+      await pending;
+    });
+    expect(result.current.messages.at(-1)).toMatchObject({ delivery: 'failed', content: 'Try later' });
+    expect(onStreamComplete).not.toHaveBeenCalled();
+    expect(onNotesSaved).not.toHaveBeenCalled();
+    expect(stored(key('driver-a', 'source'))).not.toContain('I saved it');
+    await act(async () => { pending = result.current.send('Another question'); });
+    expect(JSON.parse(String(fetchCalls[1].init.body)).threadHistory).toEqual([]);
+    await act(async () => { result.current.abort(); await pending; });
+    expect(result.current.isStreaming).toBe(false);
+    expect(result.current.messages.at(-1)?.content).toContain('Reply stopped');
+  });
+
+  it('releases a stalled stream on timeout and ignores later bytes', async () => {
+    jest.useFakeTimers();
+    try {
+      const { result } = mount({ userId: 'driver-a', snapshotId: 'main-source' });
+      let pending!: Promise<void>;
+      await act(async () => { pending = result.current.send('test timeout'); });
+      await act(async () => { jest.advanceTimersByTime(195000); await pending; });
+      expect(fetchCalls[0].init.signal?.aborted).toBe(true);
+      expect(result.current.messages.at(-1)?.content).toMatch(/too long/);
+      await act(async () => { fetchCalls[0].stream.sse({ done: true, response_text: 'late' }); fetchCalls[0].stream.end(); });
+      expect(onStreamComplete).not.toHaveBeenCalled();
+      expect(result.current.isStreaming).toBe(false);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('finishes the same question with one read-only request after capture, without repeating any actions', async () => {
     onRefreshCoachSnapshot.mockImplementation(async () => 'coach-new');
     const { result } = mount({ userId: 'driver-a', snapshotId: 'main-source', coachSnapshotId: 'coach-old' });
@@ -185,7 +314,7 @@ describe('useCoachChat identity fence', () => {
     });
     expect(fetchCalls).toHaveLength(1);
     expect(result.current.messages[1].content).toContain('could not be refreshed');
-    expect(result.current.messages[1].content).toContain('previous observation');
+    expect(result.current.messages[1].content).not.toContain('last known location');
   });
 
   it('refreshes only after a complete reply and keeps its conversation across independent snapshots', async () => {

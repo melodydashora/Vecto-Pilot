@@ -60,6 +60,21 @@ describe('Canonical Coach Responses contract', () => {
     await expect(collect(stream([{ type: 'response.output_text.delta', delta: 'Saved!' }]))).rejects.toThrow('before confirmation');
     await expect(collect(new Response('unavailable', { status: 503 }))).rejects.toThrow('HTTP 503');
   });
+  test('classifies quota inside HTTP 200 even when a generic error comes first', async () => {
+    const events = [{ type: 'error', message: 'private provider detail' },
+      { type: 'response.failed', response: { error: { type: 'insufficient_quota', message: 'private provider detail' } } }];
+    await expect(collect(stream(events))).rejects.toMatchObject({
+      reason: 'insufficient_quota', message: expect.not.stringContaining('private provider detail'),
+    });
+  });
+  test.each([[401, {}, 'access_denied'], [429, { code: 'insufficient_quota' }, 'insufficient_quota'],
+    [429, { type: 'rate_limit_error' }, 'rate_limited']])('classifies HTTP %d without leaking upstream details', async (status, error, reason) => {
+    const body = JSON.stringify({ error: { ...error, message: 'private provider detail' } });
+    await expect(collect(new Response(body, { status }))).rejects.toMatchObject({ reason, message: expect.not.stringContaining('private provider detail') });
+  });
+  test('an error cannot be undone by a late completion', async () => {
+    await expect(collect(stream([{ type: 'error' }, { type: 'response.completed', response: { status: 'completed' } }]))).rejects.toThrow('No requested changes were applied');
+  });
   test('missing credentials make no provider call; cancellation reaches the request', async () => {
     const fetchImpl = jest.fn(async (_url, init) => { expect(init.signal.aborted).toBe(true); return new Response('', { status: 503 }); });
     await expect(callCoachResponses(config, { system: 's', messageHistory: history }, { apiKey: '', fetchImpl })).rejects.toThrow('not configured');

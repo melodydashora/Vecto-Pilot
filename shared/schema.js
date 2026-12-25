@@ -15,7 +15,7 @@ import { sql, relations } from "drizzle-orm";
 //   - Rows are NEVER deleted — driver_profiles, auth_credentials, offer_rulesets, offer_outcomes,
 //     coach_conversations and news_deactivations FK here with ON DELETE RESTRICT
 //   - Sliding window: last_active_at updates on every request
-//   - One live session per user; another login is refused and same-attempt recovery preserves it
+//   - A fresh authenticated login replaces the current session. Recovery preserves its original clocks.
 //
 // NO LOCATION DATA - all location goes to snapshots table
 export const users = pgTable("users", {

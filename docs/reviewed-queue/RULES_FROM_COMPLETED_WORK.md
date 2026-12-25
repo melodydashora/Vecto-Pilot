@@ -68,9 +68,8 @@ WHERE market = 'Dallas';
 
 > **Historical examples, superseded:** The January 5 session snippets below do
 > not describe current behavior. `users` is a permanent identity row and must not
-> be deleted on logout or expiry. Following Melody's October 9, 2026 request, a
-> verified conflicting login offers explicit replacement of the identified
-> session; an ordinary login does not silently replace it. Use the current
+> be deleted on logout or expiry. As of December 25, 2026, a successful new
+> password or Google sign-in replaces the previous session automatically. Use the current
 > [authentication contract](../architecture/AUTH.md) for implementation, including
 > session binding, recovery and the legacy-token limitation.
 

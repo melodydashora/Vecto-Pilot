@@ -18,6 +18,8 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Loader2, CheckCircle2 } from 'lucide-react';
 
+const recoveryButtonClass = 'w-full border-slate-300 bg-white text-slate-800 hover:bg-blue-50 hover:text-blue-800 disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-100';
+
 // Social login icons as inline SVGs for reliability
 const GoogleIcon = () => (
   <svg className="w-5 h-5" viewBox="0 0 24 24">
@@ -50,10 +52,10 @@ const AppleIcon = () => (
 const OrDivider = () => (
   <div className="relative my-6">
     <div className="absolute inset-0 flex items-center">
-      <div className="w-full border-t border-gray-300" />
+      <div className="w-full border-t border-slate-300" />
     </div>
     <div className="relative flex justify-center text-sm">
-      <span className="px-4 bg-white text-gray-500">or continue with</span>
+      <span className="px-4 bg-white text-slate-600">or continue with</span>
     </div>
   </div>
 );
@@ -76,7 +78,6 @@ export default function SignInPage() {
   const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const submitting = useRef<number | null>(null);
   const credentialsVersion = useRef(0);
   const checkingSavedSession = !isAuthenticated && !!token;
@@ -125,22 +126,18 @@ export default function SignInPage() {
 
   if (googleAuthResult && !hasPendingLogout && pendingLoginCount === 0) return <GoogleCallbackPage />;
 
-  const onSubmit = async (data: SignInFormData, replaceSessionId?: string) => {
+  const onSubmit = async (data: SignInFormData) => {
     if (submitting.current || signInUnavailable) return;
     const version = ++credentialsVersion.current;
     submitting.current = version;
     setIsLoading(true);
     setError(null);
     setRecoveryNotice(null);
-    setActiveSessionId(null);
 
     try {
-      const result = await login({ ...data, ...(replaceSessionId ? { replaceSessionId } : {}) });
+      const result = await login(data);
       if (!result.success && !result.recoveryPending && credentialsVersion.current === version) {
         setError(result.error || 'Login failed');
-        if (result.code === 'session_already_active' && result.activeSessionId) {
-          setActiveSessionId(result.activeSessionId);
-        }
       }
     } finally {
       if (submitting.current === version) {
@@ -150,9 +147,8 @@ export default function SignInPage() {
     }
   };
 
-  const clearSessionConflict = () => {
+  const clearSignInFeedback = () => {
     credentialsVersion.current += 1;
-    setActiveSessionId(null);
     setError(null);
     setRecoveryNotice(null);
   };
@@ -192,23 +188,23 @@ export default function SignInPage() {
   };
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center bg-gray-50 p-4 overflow-y-auto">
-      <Card className="w-full max-w-md bg-white border-gray-200 shadow-lg">
+    <div className="min-h-dvh flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 overflow-y-auto">
+      <Card className="w-full max-w-md bg-white text-slate-900 border-blue-100 shadow-lg">
         <CardHeader className="text-center">
-          <div className="mx-auto mb-4 w-16 h-16 bg-gradient-to-br from-blue-600 to-purple-600 rounded-full flex items-center justify-center">
+          <div className="mx-auto mb-4 w-16 h-16 bg-gradient-to-br from-blue-600 to-violet-600 rounded-full flex items-center justify-center">
             <span className="text-2xl font-bold text-white">VP</span>
           </div>
-          <CardTitle className="text-2xl text-gray-800">Welcome Back</CardTitle>
-          <CardDescription className="text-gray-500">
+          <CardTitle className="text-2xl text-slate-900">Welcome Back</CardTitle>
+          <CardDescription className="text-slate-600">
             Sign in to your VectoPilot account
           </CardDescription>
         </CardHeader>
         <CardContent>
           {/* Success message after registration */}
           {justRegistered && (
-            <Alert className="mb-4 border-green-600/50 bg-green-900/20">
-              <CheckCircle2 className="h-4 w-4 text-green-400" />
-              <AlertDescription className="text-green-300">
+            <Alert className="mb-4 border-emerald-300 bg-emerald-50 text-emerald-900 [&>svg]:text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100 dark:[&>svg]:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4" />
+              <AlertDescription>
                 Account created successfully! Please sign in with your credentials.
               </AlertDescription>
             </Alert>
@@ -216,32 +212,29 @@ export default function SignInPage() {
 
           {error && (
             <Alert variant="destructive" className="mb-4">
-              <AlertDescription>
-                <p>{error}</p>
-                {activeSessionId && <p className="mt-2">This signs out your other devices.</p>}
-              </AlertDescription>
+              <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
-          {recoveryNotice && <p role="status" className="mb-4 text-sm text-gray-700">{recoveryNotice}</p>}
+          {recoveryNotice && <p role="status" className="mb-4 text-sm text-slate-700">{recoveryNotice}</p>}
 
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(data => onSubmit(data))} className="space-y-4">
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
               <FormField
                 control={form.control}
                 name="email"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Email</FormLabel>
+                    <FormLabel className="text-slate-700">Email</FormLabel>
                     <FormControl>
                       <Input
                         type="email"
                         placeholder="driver@example.com"
-                        className="bg-white border-gray-300 text-gray-800 placeholder:text-gray-400"
+                        className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                         {...field}
-                        onChange={event => { clearSessionConflict(); field.onChange(event); }}
+                        onChange={event => { clearSignInFeedback(); field.onChange(event); }}
                       />
                     </FormControl>
-                    <FormMessage />
+                    <FormMessage className="text-red-700" />
                   </FormItem>
                 )}
               />
@@ -251,17 +244,17 @@ export default function SignInPage() {
                 name="password"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-gray-700">Password</FormLabel>
+                    <FormLabel className="text-slate-700">Password</FormLabel>
                     <FormControl>
                       <Input
                         type="password"
                         placeholder="Enter your password"
-                        className="bg-white border-gray-300 text-gray-800 placeholder:text-gray-400"
+                        className="bg-white border-slate-400 text-slate-900 placeholder:text-slate-600"
                         {...field}
-                        onChange={event => { clearSessionConflict(); field.onChange(event); }}
+                        onChange={event => { clearSignInFeedback(); field.onChange(event); }}
                       />
                     </FormControl>
-                    <FormMessage />
+                    <FormMessage className="text-red-700" />
                   </FormItem>
                 )}
               />
@@ -269,7 +262,7 @@ export default function SignInPage() {
               <div className="flex justify-end">
                 <Link
                   to="/auth/forgot-password"
-                  className="text-sm text-blue-600 hover:text-blue-700"
+                  className="text-sm text-blue-700 hover:text-blue-800 hover:underline"
                 >
                   Forgot password?
                 </Link>
@@ -277,7 +270,7 @@ export default function SignInPage() {
 
               <Button
                 type="submit"
-                className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white"
+                className="w-full bg-gradient-to-br from-blue-600 to-violet-600 hover:from-blue-700 hover:to-violet-700 text-white disabled:bg-none disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-100"
                 disabled={signInUnavailable}
               >
                 {isLoading ? (
@@ -289,35 +282,22 @@ export default function SignInPage() {
                   'Sign In'
                 )}
               </Button>
-              {activeSessionId && <Button
-                type="button"
-                className="w-full h-auto min-h-10 whitespace-normal px-3 py-2"
-                disabled={signInUnavailable}
-                onClick={() => {
-                  const version = credentialsVersion.current;
-                  void form.handleSubmit(data => {
-                    if (version === credentialsVersion.current) return onSubmit(data, activeSessionId);
-                  })();
-                }}
-              >
-                Close other sessions and sign in
-              </Button>}
             </form>
           </Form>
 
-          {hasPendingLogout ? <div className="mt-4 space-y-3 text-sm text-gray-700">
+          {hasPendingLogout ? <div className="mt-4 space-y-3 text-sm text-slate-700">
             <p role="status">{logoutError || (isLoggingOut ? 'Signing out of your previous session…'
               : 'Finish signing out of your previous account to continue.')}</p>
-            <Button type="button" variant="outline" className="w-full" disabled={isLoggingOut} onClick={() => { void retryLogout(); }}>
+            <Button type="button" variant="outline" className={recoveryButtonClass} disabled={isLoggingOut} onClick={() => { void retryLogout(); }}>
               {isLoggingOut ? 'Signing out…' : 'Finish signing out'}
             </Button>
           </div> : pendingLoginCount > 0 ? <div className="mt-4">
             <LoginRecoveryActions submitting={isLoading} onRetry={() => finishPendingLogin(false)} onCancel={() => finishPendingLogin(true)} />
-          </div> : checkingSavedSession && <div className="mt-4 space-y-3 text-sm text-gray-700">
+          </div> : checkingSavedSession && <div className="mt-4 space-y-3 text-sm text-slate-700">
             <p role="status">{authLoading ? 'Checking your saved sign-in…' : 'You can retry your saved sign-in or sign out to use this form.'}</p>
             {!authLoading && <>
-              <Button type="button" variant="outline" className="w-full" onClick={() => { void refreshProfile(); }}>Continue saved sign-in</Button>
-              <Button type="button" variant="outline" className="w-full" onClick={() => {
+              <Button type="button" variant="outline" className={recoveryButtonClass} onClick={() => { void refreshProfile(); }}>Continue saved sign-in</Button>
+              <Button type="button" variant="outline" className={recoveryButtonClass} onClick={() => {
                 if (localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) === token) void logout();
               }}>Sign out of saved account</Button>
             </>}
@@ -330,7 +310,7 @@ export default function SignInPage() {
             <Button
               type="button"
               variant="outline"
-              className="w-full bg-white hover:bg-gray-50 text-gray-900 border-gray-300"
+              className="w-full bg-white text-slate-900 border-slate-300 hover:bg-blue-50 hover:text-blue-800 disabled:bg-slate-100 disabled:text-slate-600 disabled:opacity-100"
               onClick={handleGoogleLogin}
               disabled={signInUnavailable}
             >
@@ -348,7 +328,7 @@ export default function SignInPage() {
             <Button
               type="button"
               variant="outline"
-              className="w-full bg-gray-100 text-gray-500 border-gray-200 cursor-not-allowed"
+              className="w-full bg-slate-100 text-slate-600 border-slate-200 cursor-not-allowed disabled:opacity-100"
               disabled
               aria-disabled="true"
               title="Sign In with Apple is coming soon"
@@ -358,9 +338,9 @@ export default function SignInPage() {
             </Button>
           </div>
 
-          <div className="mt-6 text-center text-gray-500">
+          <div className="mt-6 text-center text-slate-600">
             <span>Don't have an account? </span>
-            <Link to="/auth/sign-up" className="text-blue-600 hover:text-blue-700 font-medium">
+            <Link to="/auth/sign-up" className="text-blue-700 hover:text-blue-800 hover:underline font-medium">
               Sign up
             </Link>
           </div>

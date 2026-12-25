@@ -67,6 +67,11 @@ describe('recovering the exact committed login', () => {
     await act(async () => { fireEvent.submit(form); original.resolve(response(503)); });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText('Email')).toBe(email);
+    expect(screen.getByRole('status')).toHaveTextContent('Checking your sign-in');
+    jest.mocked(fetch).mockResolvedValueOnce(response(503));
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    await act(async () => { jest.advanceTimersByTime(60000); });
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('alert')).toHaveTextContent(/could not confirm your sign-in/i);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
@@ -88,17 +93,17 @@ describe('recovering the exact committed login', () => {
     mount(); await flush();
     await act(async () => { expect((await auth.login({ email: 'A@example.invalid', password: 'synthetic-password' })).success).toBe(false); });
     expect(auth.pendingLoginCount).toBe(1);
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Checking your sign-in');
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Google/ })).toBeDisabled();
     jest.mocked(fetch).mockResolvedValueOnce(response(200, fixture()));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    await act(async () => { jest.advanceTimersByTime(1000); });
     expect(auth.sessionId).toBe('session-A');
     expect(auth.isAuthenticated).toBe(true);
     expect(listLoginAttempts()).toHaveLength(0);
     const [url, options] = jest.mocked(fetch).mock.calls[1];
     expect(url).toBe(API_ROUTES.AUTH.LOGIN_RECOVERY);
-    expect(JSON.parse(options!.body as string)).toEqual({ recoveryProof: sentProof });
+    expect(JSON.parse(options!.body as string)).toEqual({ recoveryProof: sentProof, endIfMissing: true });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -118,16 +123,61 @@ describe('recovering the exact committed login', () => {
     expect(jest.mocked(fetch).mock.calls.every(([url]) => url === API_ROUTES.AUTH.LOGIN_RECOVERY)).toBe(true);
   });
 
-  it('an expired attempt clears only its own durable record and permits a fresh sign-in', async () => {
-    createLoginAttempt('password'); mount(); await flush();
+  it('automatically retires an old unclaimed attempt and permits a fresh sign-in', async () => {
+    const saved = createLoginAttempt('password');
+    jest.advanceTimersByTime(31000);
+    mount('/auth/sign-in', true); await flush();
     jest.mocked(fetch).mockResolvedValueOnce(response(410, { message: 'This sign-in expired.' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(jest.mocked(fetch).mock.calls[0][1]!.body as string))
+      .toEqual({ recoveryProof: saved.proof, endIfMissing: true });
     expect(auth.pendingLoginCount).toBe(0);
     expect(screen.getByRole('status')).toHaveTextContent('This sign-in expired.');
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'B@example.invalid' } });
     expect(screen.queryByText('This sign-in expired.')).not.toBeInTheDocument();
     expect(localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)).toBeNull();
+  });
+
+  it('does not end a recent request from another tab or loop while it is processing', async () => {
+    const saved = createLoginAttempt('password');
+    jest.mocked(fetch).mockResolvedValueOnce(response(202));
+    mount(); await flush();
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    await act(async () => { jest.advanceTimersByTime(60000); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(jest.mocked(fetch).mock.calls[0][1]!.body as string)).toEqual({ recoveryProof: saved.proof });
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(readLoginAttempt(saved.id)).toEqual(saved);
+  });
+
+  it('does not automatically recover a sign-in started by a different tab while mounted', async () => {
+    mount(); await flush();
+    const saved = createLoginAttempt('password');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', {
+      key: STORAGE_KEYS.LOGIN_RECOVERY_PREFIX + saved.id, storageArea: localStorage,
+    })); });
+    await act(async () => { jest.advanceTimersByTime(60000); });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(readLoginAttempt(saved.id)).toEqual(saved);
+  });
+
+  it('switches to manual recovery when another tab starts a second attempt before the timer fires', async () => {
+    const first = createLoginAttempt('password');
+    mount(); await flush();
+    jest.advanceTimersByTime(10);
+    const second = createLoginAttempt('password');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', {
+      key: STORAGE_KEYS.LOGIN_RECOVERY_PREFIX + second.id, storageArea: localStorage,
+    })); });
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(fetch).not.toHaveBeenCalled();
+    jest.mocked(fetch).mockResolvedValueOnce(response(410));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(readLoginAttempt(first.id)).toBeNull();
+    expect(readLoginAttempt(second.id)).toEqual(second);
   });
 
   it('storage failure stops before submitting credentials or the Google code', async () => {
@@ -404,16 +454,34 @@ describe('Google completion recovered without code replay', () => {
   it.each(['cancel', 'expire'])('returns an interrupted callback to an actionable sign-in screen after %s', async ending => {
     jest.mocked(fetch).mockRejectedValueOnce(new TypeError('Synthetic lost Google response'));
     mount('/auth/google/callback?code=used-code&state=synthetic-state'); await flush();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Checking your sign-in');
     jest.mocked(fetch).mockResolvedValueOnce(ending === 'cancel'
       ? response(200, { ok: true }) : response(410, { message: 'This sign-in expired.' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: ending === 'cancel' ? 'Cancel sign-in' : 'Try again' })); });
+    if (ending === 'cancel') {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel sign-in' })); });
+    }
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(jest.mocked(fetch).mock.calls[1][0]).toBe(ending === 'cancel'
+      ? API_ROUTES.AUTH.LOGIN_RECOVERY_CANCEL : API_ROUTES.AUTH.LOGIN_RECOVERY);
     expect(screen.queryByText('Completing sign-in...')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to Sign In' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to Sign In' }));
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
     expect(jest.mocked(fetch).mock.calls.filter(([url]) => url === API_ROUTES.AUTH.GOOGLE_CALLBACK)).toHaveLength(1);
     expect(auth.isAuthenticated).toBe(false);
+  });
+
+  it('releases an old unclaimed Google callback on reload without replaying its code', async () => {
+    const saved = createLoginAttempt('google', 'synthetic-state');
+    jest.advanceTimersByTime(31000);
+    jest.mocked(fetch).mockResolvedValueOnce(response(410));
+    mount('/auth/google/callback?code=used-code&state=synthetic-state', true); await flush();
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(fetch).mock.calls[0][0]).toBe(API_ROUTES.AUTH.LOGIN_RECOVERY);
+    expect(JSON.parse(jest.mocked(fetch).mock.calls[0][1]!.body as string)).toEqual({ recoveryProof: saved.proof, endIfMissing: true });
+    expect(screen.getByRole('button', { name: 'Back to Sign In' })).toBeEnabled();
   });
 
   it('reuses the saved proof on callback reload and shows the password-revocation notice', async () => {

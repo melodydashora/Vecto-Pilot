@@ -129,6 +129,11 @@ export interface PreviousStrategy {
  * Uses camelCase to match API response format
  */
 export interface StrategyData {
+  error?: string;
+  failedStep?: 'venues';
+  generatedAt?: string | null;
+  /** Read-only text for a verified Strategy whose venue step failed. */
+  savedStrategyForNow?: string;
   snapshotId?: string;
   briefingStatus?: string;
   strategyFresh?: boolean;

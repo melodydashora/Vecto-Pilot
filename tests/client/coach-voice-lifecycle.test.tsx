@@ -68,6 +68,21 @@ beforeEach(() => {
 afterEach(() => { cleanup(); delete (window as any).SpeechRecognition; globalThis.fetch = originalFetch; });
 
 describe('Coach hook owns every voice resource for its session', () => {
+  test('voice reports device accuracy and labels the older observation without issuing a follow-up', async () => {
+    const first = streamResponse();
+    globalThis.fetch = jest.fn<typeof fetch>().mockResolvedValueOnce(first.response);
+    const request = realCoachBrain({ userId: 'fixture-driver',
+      onRefreshCoachSnapshot: async () => ({ hasPrevious: true, reason: 'GPS accuracy is ±800 m.' }),
+    }, 'Use my location');
+    first.event({ done: true, response_text: 'Requesting current context.', actions_result: {
+      saved: 0, coach_snapshot_refresh: { requested: true, reason: 'Current location needed' },
+    } }); first.end();
+    const reply = await request;
+    expect(reply).toContain('GPS accuracy');
+    expect(reply).toContain('last known location');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
   test('a completed first answer cannot expire the fresh-context continuation while GPS is being captured', async () => {
     jest.useFakeTimers();
     const first = streamResponse(); const second = streamResponse();

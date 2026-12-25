@@ -9,7 +9,12 @@ jest.unstable_mockModule('../../server/lib/briefing/briefing-notify.js', () => (
   CHANNELS: {}, errorMarker: err => ({ _generationFailed: true, error: err.message }),
   writeSectionAndNotify: async (_id, value) => writes.push(value),
 }));
-// Traffic imports its real helpers, but any accidental database use must fail.
+const rawTraffic = jest.fn(async () => ({}));
+const tomtomTraffic = jest.fn(async () => ({ traffic: { incidents: [], congestionLevel: 'light', stats: { total: 0 } } }));
+jest.unstable_mockModule('../../server/lib/traffic/tomtom.js', () => ({
+  getTomTomTraffic: tomtomTraffic, fetchRawTraffic: rawTraffic,
+}));
+// Any accidental database use must fail.
 jest.unstable_mockModule('../../server/db/drizzle.js', () => ({ db: new Proxy({}, { get: () => { throw new Error('Unexpected database access'); } }) }));
 const originalFetch = global.fetch;
 global.fetch = jest.fn();
@@ -72,6 +77,16 @@ describe('Briefing provider errors remain errors', () => {
     callModel.mockResolvedValue({ ok: true, output: '{"items":[],"reason":"No recent reports relevant to this search"}' });
     const result = await discoverNews(args);
     expect(result.news.reason).toBe('No recent reports relevant to this search');
+  });
+  test('traffic receives a valid zero and the full measured precision in both provider calls', async () => {
+    process.env.TOMTOM_API_KEY = 'synthetic';
+    callModel.mockResolvedValue({ ok: true, output: '{"summary":"Clear roads"}' });
+    await discoverTraffic({ ...args, snapshot: { ...args.snapshot, lat: 0, lng: -1.123456789 } });
+    expect(rawTraffic).toHaveBeenCalledWith(0, -1.123456789, expect.any(Number));
+    expect(tomtomTraffic).toHaveBeenCalledWith(expect.objectContaining({ lat: 0, lon: -1.123456789 }));
+    expect(callModel).toHaveBeenCalledWith('BRIEFING_TRAFFIC', expect.objectContaining({
+      user: expect.stringContaining('(0.000000,-1.123456789)'),
+    }));
   });
   test('unavailable traffic providers return a failure marker', async () => {
     delete process.env.GEMINI_API_KEY;

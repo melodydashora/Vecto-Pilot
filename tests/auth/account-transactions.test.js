@@ -308,24 +308,42 @@ function liveSessionFixture() {
   rows.users[0].last_active_at = new Date(Date.now() - 59 * 60 * 1000);
 }
 
-test.each(['password', 'google'])('%s login refuses another live session without changing its guidance or clock', async method => {
+test.each([
+  ['password', true], ['password', false], ['google', true], ['google', false],
+])('%s login immediately rotates a live session (recovery enabled: %s)', async (method, withProof) => {
   liveSessionFixture();
   rows.driver_profiles[0].google_id = 'synthetic-google-subject';
   rows.oauth_states.push({ id: 'synthetic-state-id', state: 'synthetic-state' });
   const previous = structuredClone(rows.users[0]);
-  const credentials = structuredClone(rows.auth_credentials[0]);
+  const receipt = withProof ? { recoveryProof: proof } : {};
   const result = method === 'password'
-    ? await post('/login', { email: 'test@example.test', password: 'old-password' })
-    : await post('/google/exchange', { code: 'synthetic-code', state: 'synthetic-state' });
-  expect(result.statusCode).toBe(409);
-  expect(result.body).toEqual({ error: 'session_already_active',
-    message: 'Another session is still signed in. You can close it and sign in here.', activeSessionId: 'old-session' });
-  expect(rows.users[0]).toEqual(previous);
-  expect(rows.auth_credentials[0]).toEqual(credentials);
-  expect(tokenSigner).not.toHaveBeenCalled();
+    ? await post('/login', { email: 'test@example.test', password: 'old-password', ...receipt })
+    : await post('/google/exchange', { code: 'synthetic-code', state: 'synthetic-state', ...receipt });
+  expect(result.statusCode).toBe(200);
+  expect(result.body.sessionId).not.toBe(previous.session_id);
+  expect(rows.users).toHaveLength(1);
+  const current = rows.users[0];
+  expect(current).toMatchObject({ user_id: previous.user_id, session_id: result.body.sessionId,
+    current_snapshot_id: null, current_main_run_id: null, last_active_at: current.session_start_at });
+  expect(current.session_start_at.getTime()).toBeGreaterThan(previous.session_start_at.getTime());
+  expect(tokenSigner).toHaveBeenCalledWith({ sub: current.user_id, sid: current.session_id, issuedAt: current.session_start_at });
+  expect(rows.auth_login_attempts).toHaveLength(withProof ? 1 : 0);
+  if (withProof) expect((await recover(proof)).body).toMatchObject({ recovered: true, sessionId: current.session_id });
 });
 
-test('simultaneous password sign-ins issue only one session token', async () => {
+// Signing happens under the owner lock in these successful transactions. The
+// HTTP responses can arrive in a different order from the serialized writes.
+function expectLastSignInWins(results) {
+  expect(results.map(result => result.statusCode)).toEqual([200, 200]);
+  const issued = tokenSigner.mock.calls.map(([claims]) => claims.sid);
+  expect(issued).toHaveLength(2);
+  expect(new Set(issued).size).toBe(2);
+  expect(results.map(result => result.body.sessionId)).toEqual(expect.arrayContaining(issued));
+  expect(rows.users).toHaveLength(1);
+  expect(rows.users[0].session_id).toBe(issued.at(-1));
+}
+
+test('simultaneous password sign-ins leave only the last session active', async () => {
   passwordLoginFixture();
   let arrivals = 0, bothVerified, releaseVerify;
   const atVerify = new Promise(resolve => { bothVerified = resolve; });
@@ -334,9 +352,7 @@ test('simultaneous password sign-ins issue only one session token', async () => 
   const requests = [1, 2].map(() => post('/login', { email: 'test@example.test', password: 'old-password' }));
   await atVerify; releaseVerify();
   const results = await Promise.all(requests);
-  expect(results.map(result => result.statusCode).sort()).toEqual([200, 409]);
-  expect(results.find(result => result.statusCode === 200).body.sessionId).toBe(rows.users[0].session_id);
-  expect(tokenSigner).toHaveBeenCalledTimes(1);
+  expectLastSignInWins(results);
 });
 
 test('wrong credentials cannot discover or replace another active session', async () => {
@@ -460,14 +476,13 @@ test.each(['password', 'google'])('%s token-signing failure rolls back replaceme
   expect({ users: rows.users, profiles: rows.driver_profiles, credentials: rows.auth_credentials }).toEqual(before);
 });
 
-test('Google exchange ignores body replacement when its one-time state has no consent', async () => {
+test('ordinary Google sign-in ignores a session target supplied only in the exchange body', async () => {
   replacementFixture();
   rows.oauth_states.push({ id: 'ordinary-state-id', state: 'ordinary-state', redirect_uri: 'login' });
-  const before = structuredClone(rows.users);
-  const result = await post('/google/exchange', { code: 'ordinary-code', state: 'ordinary-state', replaceSessionId });
-  expect(result.statusCode).toBe(409);
-  expect(result.body.error).toBe('session_already_active');
-  expect(rows.users).toEqual(before);
+  const result = await post('/google/exchange', { code: 'ordinary-code', state: 'ordinary-state', replaceSessionId: changedSessionId });
+  expect(result.statusCode).toBe(200);
+  expect(result.body.sessionId).not.toBe(replaceSessionId);
+  expect(rows.users[0].session_id).toBe(result.body.sessionId);
 });
 
 test('Google replacement cannot bypass an identity conflict', async () => {
@@ -547,16 +562,18 @@ test('new Google signup creates exactly one usable session with its account', as
     issuedAt: rows.users[0].session_start_at });
 });
 
-test('verified password account cannot be linked through Google while its current session is live', async () => {
+test('verified Google linking rotates the live session and retains a verified password', async () => {
   liveSessionFixture();
   rows.driver_profiles[0].email = 'google@example.test';
   rows.driver_profiles[0].email_verified = true;
   rows.oauth_states.push({ id: 'synthetic-state-id', state: 'synthetic-state' });
-  const previous = structuredClone({ user: rows.users[0], profile: rows.driver_profiles[0], credentials: rows.auth_credentials[0] });
+  const credentials = structuredClone(rows.auth_credentials[0]);
   const result = await post('/google/exchange', { code: 'synthetic-code', state: 'synthetic-state' });
-  expect(result.statusCode).toBe(409);
-  expect(result.body.error).toBe('session_already_active');
-  expect({ user: rows.users[0], profile: rows.driver_profiles[0], credentials: rows.auth_credentials[0] }).toEqual(previous);
+  expect(result.statusCode).toBe(200);
+  expect(result.body).toMatchObject({ isNewUser: false, passwordRevoked: false, sessionId: rows.users[0].session_id });
+  expect(result.body.sessionId).not.toBe('old-session');
+  expect(rows.driver_profiles[0].google_id).toBe('synthetic-google-subject');
+  expect(rows.auth_credentials[0]).toEqual(credentials);
 });
 
 test('concurrent Google adoption can revoke the unverified registrant only once', async () => {
@@ -580,30 +597,25 @@ test('concurrent Google adoption can revoke the unverified registrant only once'
     const requests = ['one', 'two'].map(suffix => post('/google/exchange', { code: 'code-' + suffix, state: 'state-' + suffix }));
     await atRead; releaseTransactions();
     const results = await Promise.all(requests);
-    expect(results.map(result => result.statusCode).sort()).toEqual([200, 409]);
-    const winner = results.find(result => result.statusCode === 200).body;
-    expect(winner.passwordRevoked).toBe(true);
-    expect(rows.users[0].session_id).toBe(winner.sessionId);
+    expectLastSignInWins(results);
+    expect(results.map(result => result.body.passwordRevoked)).toEqual(expect.arrayContaining([true, false]));
     expect(rows.auth_credentials[0].password_hash).toBeNull();
     expect(rows.driver_profiles[0]).toMatchObject({ google_id: 'synthetic-google-subject', email_verified: true, phone: null });
-    expect(tokenSigner).toHaveBeenCalledTimes(1);
   } finally { db.select = readCredentials; releaseTransactions(); }
 });
 
-test('password and linked Google sign-ins share the one-session admission rule', async () => {
+test('concurrent password and linked Google sign-ins leave only the last session active', async () => {
   passwordLoginFixture(); rows.driver_profiles[0].google_id = 'synthetic-google-subject';
   rows.oauth_states.push({ id: 'one', state: 'state-one' });
   const results = await Promise.all([
     post('/login', { email: 'test@example.test', password: 'old-password' }),
     post('/google/exchange', { code: 'code-one', state: 'state-one' }),
   ]);
-  expect(results.map(result => result.statusCode).sort()).toEqual([200, 409]);
-  expect(results.find(result => result.statusCode === 200).body.sessionId).toBe(rows.users[0].session_id);
-  expect(tokenSigner).toHaveBeenCalledTimes(1);
+  expectLastSignInWins(results);
 });
 
-test.each(['password', 'google'])('%s signing failure rolls back session creation so sign-in can be retried', async method => {
-  passwordLoginFixture(); rows.driver_profiles[0].google_id = 'synthetic-google-subject';
+test.each(['password', 'google'])('%s signing failure preserves the live session so sign-in can be retried', async method => {
+  liveSessionFixture(); rows.driver_profiles[0].google_id = 'synthetic-google-subject';
   const previous = structuredClone(rows);
   const attempt = () => {
     rows.oauth_states.push({ id: 'one', state: 'state-one' });
@@ -646,9 +658,9 @@ test.each(['password', 'google'])('lost %s replacement response recovers exactly
   if (method === 'google') expect(exchangeGoogle).toHaveBeenCalledTimes(1);
 });
 
-test('replacement uses a fresh proof after the original conflict receipt has ended', async () => {
+test('a stale targeted replacement needs a fresh proof to retry against the current session', async () => {
   replacementFixture();
-  const conflict = await post('/login', { email: 'test@example.test', password: 'old-password', recoveryProof: proof });
+  const conflict = await replaceLogin('password', { replaceSessionId: changedSessionId, recoveryProof: proof });
   expect(conflict.statusCode).toBe(409);
   expect((await replaceLogin('password', { recoveryProof: proof })).statusCode).toBe(410);
   expect(rows.users[0].session_id).toBe(replaceSessionId);
@@ -704,6 +716,17 @@ test('Google adoption recovery preserves the password-revoked flag', async () =>
   const first = await post('/google/exchange', { code: 'code-one', state: 'state-one', recoveryProof: proof });
   expect(first.body.passwordRevoked).toBe(true);
   expect((await recover(proof)).body).toMatchObject({ sessionId: first.body.sessionId, isNewUser: false, passwordRevoked: true });
+});
+
+test('only explicit endIfMissing retires a lost request and leaves the active session alone', async () => {
+  liveSessionFixture();
+  const before = structuredClone(rows.users[0]);
+  const route = '/login/recovery';
+  expect((await post(route, { recoveryProof: proof, endIfMissing: 'false' })).statusCode).toBe(202);
+  expect((await post(route, { recoveryProof: proof, endIfMissing: true })).statusCode).toBe(410);
+  expect((await post('/login', { email: 'test@example.test', password: 'old-password', recoveryProof: proof })).statusCode).toBe(410);
+  expect(rows.users[0]).toEqual(before);
+  expect(tokenSigner).not.toHaveBeenCalled();
 });
 
 test('unknown recovery remains pending, and cancellation before arrival fences a late password request', async () => {
@@ -786,15 +809,23 @@ test.each(['logout', 'reset', 'different session', 'inactivity', 'hard limit'])(
   expect(rows.users[0]).toEqual(before);
 });
 
-test('a different browser proof cannot acquire an existing session even with valid credentials', async () => {
+test('a different browser needs its own login and stale retries cannot restore or cancel the new session', async () => {
   passwordLoginFixture();
   const body = { email: 'test@example.test', password: 'old-password' };
   const original = await post('/login', { ...body, recoveryProof: proof });
   expect(original.statusCode).toBe(200);
-  const before = structuredClone(rows.users[0]);
   expect((await recover(secondProof)).statusCode).toBe(202);
-  expect((await post('/login', { ...body, recoveryProof: secondProof })).statusCode).toBe(409);
-  expect((await recover(secondProof)).statusCode).toBe(410);
+  expect(rows.users[0].session_id).toBe(original.body.sessionId);
+  const next = await post('/login', { ...body, recoveryProof: secondProof });
+  expect(next.statusCode).toBe(200);
+  expect(next.body.sessionId).not.toBe(original.body.sessionId);
+  Object.assign(rows.users[0], { current_snapshot_id: 'new-snapshot', current_main_run_id: 'new-run' });
+  const before = structuredClone(rows.users[0]);
+  expect((await recover(proof)).statusCode).toBe(410);
+  expect((await post('/login', { ...body, recoveryProof: proof })).statusCode).toBe(410);
+  expect((await cancel(proof)).statusCode).toBe(200);
+  expect((await post('/login', { ...body, recoveryProof: secondProof })).body)
+    .toMatchObject({ recovered: true, sessionId: next.body.sessionId });
   expect(rows.users[0]).toEqual(before);
 });
 

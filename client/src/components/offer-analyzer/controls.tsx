@@ -26,8 +26,8 @@ export function SliderRow({ label, value, min, max, step, format, onChange, help
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-medium text-gray-700">{label}</span>
-        <span className="text-base font-semibold text-gray-900 tabular-nums">{format(value)}</span>
+        <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{label}</span>
+        <span className="text-base font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{format(value)}</span>
       </div>
       <Slider
         aria-label={label}
@@ -37,7 +37,7 @@ export function SliderRow({ label, value, min, max, step, format, onChange, help
         step={step}
         onValueChange={(v) => onChange(round2(v[0]))}
       />
-      {help && <p className="text-xs text-gray-500">{help}</p>}
+      {help && <p className="text-xs text-slate-600 dark:text-slate-300">{help}</p>}
     </div>
   );
 }
@@ -53,8 +53,8 @@ export function SwitchRow({ label, checked, onCheckedChange, help }: SwitchRowPr
   return (
     <div className="flex items-start justify-between gap-3 py-1">
       <div className="space-y-0.5">
-        <span className="text-sm font-medium text-gray-700">{label}</span>
-        {help && <p className="text-xs text-gray-500">{help}</p>}
+        <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{label}</span>
+        {help && <p className="text-xs text-slate-600 dark:text-slate-300">{help}</p>}
       </div>
       <Switch aria-label={label} checked={checked} onCheckedChange={onCheckedChange} className="shrink-0 mt-0.5" />
     </div>

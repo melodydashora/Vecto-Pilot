@@ -160,7 +160,10 @@ export async function configureMiddleware(app, { billing } = {}) {
     // These three .com domains were CORS-blocked on /assets/* requests, breaking the
     // white-label sites. The 4th published domain, vecto-pilot-melodydashora.replit.app,
     // is already covered by the .replit.app rule above.
-    if (/^https?:\/\/(www\.)?(vectopilot|vectocopilot|engelpilot)\.com$/.test(origin)) return true;
+    // 2026-12-02: Removed engelpilot and vectocopilot at Melody's direction — the
+    // app serves on vectopilot.com only (engelpilot.com was a dead Cloudflare
+    // domain that CLIENT_URL pointed Google OAuth at, breaking Google sign-in).
+    if (/^https?:\/\/(www\.)?vectopilot\.com$/.test(origin)) return true;
     return false;
   };
 

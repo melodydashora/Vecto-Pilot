@@ -29,12 +29,12 @@ export function normalizeSelectedServices(value) {
 const products = [
   ['UberX', 'economy', 'standard', null, ['Uber X']],
   ['UberX Exclusive', 'economy', 'standard', null, ['Uber X Exclusive']],
-  ['UberX Priority', 'economy', 'standard', null, ['Uber X Priority']],
+  ['UberX Priority', 'economy', 'standard', null, ['Uber X Priority', 'UberX Priority Exclusive', 'Uber X Priority Exclusive']],
   ['Lyft', 'economy', 'standard', null, []],
   ['Lyft Priority', 'economy', 'standard', null, []],
-  ['Share', 'economy', 'share', null, ['UberX Share', 'Uber X Share']],
+  ['Share', 'economy', 'share', null, ['UberX Share', 'Uber X Share', 'Uber Share', 'UberX Share Exclusive', 'Uber X Share Exclusive', 'Share Exclusive', 'Uber Share Exclusive']],
   ['Lyft Shared', 'economy', 'share', null, []],
-  ['Comfort', 'comfort', 'premium', 'comfort', ['Uber Comfort']],
+  ['Comfort', 'comfort', 'premium', 'comfort', ['Uber Comfort', 'UberComfort', 'Comfort Exclusive', 'Uber Comfort Exclusive', 'UberComfort Exclusive']],
   ['UberXL', 'xl', 'premium', 'xl', ['Uber XL']],
   ['UberXL Exclusive', 'xl', 'premium', 'xl', ['Uber XL Exclusive']],
   ['Lyft XL', 'xl', 'premium', 'xl', []],
@@ -61,7 +61,10 @@ for (const product of products) {
 
 /** Accepts an extracted product label, never arbitrary OCR paragraphs. */
 export function canonicalOfferProduct(value) {
-  const key = keyFor(value);
+  // A separate Exclusive chip can adhere to the preceding product in OCR.
+  // Match only a known whole label. "Exclusive" or "Priority" alone has no service.
+  const key = keyFor(value).replace(/([a-z])exclusive$/, '$1 exclusive')
+    .replace(/^(uber ?x)(priority|share)\b/, '$1 $2');
   if (key === 'delivery' || key === 'delivery exclusive') return key === 'delivery' ? 'Delivery' : 'Delivery Exclusive';
   return byAlias.get(key)?.name ?? null;
 }

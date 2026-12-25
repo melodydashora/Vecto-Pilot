@@ -12,7 +12,8 @@ const { default: QuickAnalyzePage } = await import('@/pages/co-pilot/QuickAnalyz
 const app = () => <MemoryRouter><QuickAnalyzePage /></MemoryRouter>;
 const gps = jest.fn<Geolocation['getCurrentPosition']>();
 const response = (data: object) => ({ ok: true, status: 200, json: async () => data } as Response);
-const validPosition = () => ({ coords: { latitude: 0, longitude: -0.000001, accuracy: 8 }, timestamp: Date.now() } as GeolocationPosition);
+const validPosition = (latitude = 0, longitude = -0.000001) =>
+  ({ coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() } as GeolocationPosition);
 const posts = () => jest.mocked(fetch).mock.calls.filter(([url]) => url === API_ROUTES.OFFER_ANALYZER.ANALYZE);
 const upload = async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Choose screenshot and analyze' })).toBeEnabled());
@@ -47,6 +48,13 @@ test.each([[1, /permission was denied/], [2, /precise location is unavailable/],
     expect(data.get('source')).toBe('vecto_browser');
   },
 );
+test('Offer Analyzer preserves extra GPS digits in the screenshot form', async () => {
+  gps.mockImplementationOnce(ok => ok(validPosition(1.123456789, -1.23e-7)));
+  render(app()); await upload();
+  await screen.findByRole('heading', { name: 'ACCEPT' });
+  const data = posts()[0][1]?.body as FormData;
+  expect([data.get('latitude'), data.get('longitude')]).toEqual(['1.123456789', '-0.000000123']);
+});
 test('unsupported browser reports missing GPS before uploading', async () => {
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined });
   render(app()); await upload();

@@ -1,6 +1,6 @@
 import React from 'react';
 import { jest, test, expect, beforeEach, afterEach } from '@jest/globals';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 let auth = { user: { userId: 'fixture-driver' }, token: 'fixture-token', sessionId: 'fixture-session' };
@@ -25,7 +25,10 @@ afterEach(() => { cleanup(); client.clear(); globalThis.fetch = originalFetch; }
 
 test('summary keeps the MAIN source stable while reading the separate Coach observation', async () => {
   const view = render(<View source="saved-main" coach="coach-a" />);
-  await screen.findByText(/Coach reads the latest saved/);
+  expect(requests).toHaveLength(0);
+  expect(screen.queryByLabelText('Coach saved context')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Coach details' }));
+  await screen.findByLabelText('Coach saved context');
   expect(requests[0].url.pathname).toBe('/api/chat/context/saved-main');
   expect(requests[0].url.searchParams.get('coachSnapshotId')).toBe('coach-a');
   expect(requests[0].url.searchParams.get('summary')).toBe('1');
@@ -36,14 +39,22 @@ test('summary keeps the MAIN source stable while reading the separate Coach obse
 });
 
 test('without MAIN context the summary uses only the independent Coach observation', async () => {
-  render(<View coach="coach-only" />); await screen.findByText(/Coach reads the latest saved/);
+  render(<View coach="coach-only" />);
+  expect(requests).toHaveLength(0);
+  expect(screen.queryByLabelText('Coach saved context')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Coach details' }));
+  await screen.findByLabelText('Coach saved context');
   expect(requests[0].url.pathname).toBe('/api/chat/context/coach-only');
   expect(requests[0].url.searchParams.get('coachSnapshotId')).toBe('coach-only');
-  expect(screen.getByText(/without starting Strategy/)).toBeInTheDocument();
+  expect(screen.getByText(/0 recent/)).toBeInTheDocument();
 });
 
 test('a new auth session reads again rather than reusing the prior session summary', async () => {
-  const view = render(<View source="saved-main" coach="coach-a" />); await screen.findByText(/Coach reads the latest saved/);
+  const view = render(<View source="saved-main" coach="coach-a" />);
+  expect(requests).toHaveLength(0);
+  expect(screen.queryByLabelText('Coach saved context')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Coach details' }));
+  await screen.findByLabelText('Coach saved context');
   auth = { ...auth, sessionId: 'next-session', token: 'next-token' };
   view.rerender(<View source="saved-main" coach="coach-a" />);
   await waitFor(() => expect(requests).toHaveLength(2));

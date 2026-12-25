@@ -30,17 +30,15 @@ export async function createDriverSession(tx, userId, sessionId, { replaceSessio
       .onConflictDoNothing({ target: users.user_id });
     [existing] = await readOwner();
   }
-  // Take the clock after waiting for the lock. A request's earlier start time
-  // can predate the winning session, incorrectly classifying it as invalid.
+  // Each fresh verified sign-in rotates the session. Start its clock after
+  // acquiring the owner lock so the last committed sign-in owns the account.
   const now = new Date();
-  const live = sessionIsLive(existing, now.getTime());
-  // Consent applies only to the session shown in the verified login conflict.
-  // A delayed request cannot replace a different session, even after it expires.
+  // Older clients can target a specific session. A delayed targeted request
+  // must never replace a different session, even after that session expires.
   if (replaceSessionId !== null && existing?.session_id !== replaceSessionId) {
-    if (live) throw new ActiveDriverSessionError(existing.session_id);
+    if (sessionIsLive(existing, now.getTime())) throw new ActiveDriverSessionError(existing.session_id);
     throw new DriverSessionChangedError();
   }
-  if (live && replaceSessionId === null) throw new ActiveDriverSessionError(existing.session_id);
   await tx.update(users).set({ session_id: sessionId, current_snapshot_id: null,
     current_main_run_id: null, session_start_at: now, last_active_at: now, updated_at: now })
     .where(eq(users.user_id, userId));

@@ -229,6 +229,168 @@ test('canonical completion preserves a preference draft and requires explicit re
   expect(writes()).toHaveLength(0); expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
 });
 
+test('a hung preparation POST releases on a matching verified aggregate only after the grace period', async () => {
+  canonical = { ...canonical, currentSnapshot: null };
+  const preparing = deferred<Response>(); preparationResponse = preparing.promise;
+  jest.mocked(navigator.geolocation.getCurrentPosition).mockImplementation(success => success({
+    coords: { latitude: 0, longitude: 12.3456789, accuracy: 7 }, timestamp: Date.now(),
+  } as GeolocationPosition));
+  await mount(); await tick();
+  await completeBriefing();
+  await tick(1200);
+  expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(0);
+  await tick(400); await tick();
+  expect(requests(API_ROUTES.LOCATION.NEWS_BRIEFING)[0][1]?.signal?.aborted).toBe(true);
+  expect(requests(API_ROUTES.MAIN_RUNS.SETUP)).toHaveLength(2);
+  expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(1);
+  expect(requests(API_ROUTES.BLOCKS.FAST)).toHaveLength(1);
+  await act(async () => { preparing.resolve(response({ success: false }, 500)); }); await tick();
+  expect(location.contextReady).toBe(true);
+  expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
+  expect(requests(API_ROUTES.BLOCKS.FAST)).toHaveLength(1);
+});
+
+test('a delayed canonical result follows a completed aggregate without an extra GPS capture', async () => {
+  await mount(); await completeBriefing(SOURCE, false);
+  expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(0);
+  canonical = { ...canonical, currentSnapshot: { ...canonical.currentSnapshot, briefingReady: true, briefingStatus: 'complete' } };
+  await tick(2100); await tick();
+  expect(requests(API_ROUTES.MAIN_RUNS.SETUP)).toHaveLength(3);
+  expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(1);
+  expect(requests(API_ROUTES.BLOCKS.FAST)).toHaveLength(1);
+  expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+});
+
+test('a persistently pending source stops automatic checks and leaves a manual read available', async () => {
+  await mount(); await completeBriefing(SOURCE, false); await tick(2100); await tick(5100); await tick(30000);
+  expect(requests(API_ROUTES.MAIN_RUNS.SETUP)).toHaveLength(4);
+  expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  expect(writes()).toHaveLength(0);
+  expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+});
+
+test.each([{ sourceExpired: true }, { briefingFailed: true }, { briefingStatus: 'error' }])(
+  'conflicting saved readiness cannot start Strategy %j', async flags => {
+    canonical.currentSnapshot = { ...canonical.currentSnapshot, briefingReady: true, briefingStatus: 'complete', ...flags };
+    await mount(); await tick(12000);
+    expect(location.contextReady).toBe(false);
+    expect(writes()).toHaveLength(0);
+  });
+
+test('permission denied never opens GPS or admits Strategy, even after focus', async () => {
+  canonical = { ...canonical, currentSnapshot: null };
+  permission.state = 'denied';
+  await mount();
+  await act(async () => { window.dispatchEvent(new Event('focus')); }); await tick();
+  expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+  expect(writes()).toHaveLength(0);
+  expect(location.locationError?.code).toBe('location_permission_denied');
+});
+
+test('a coarse first fix refines once, then ignores movement after the first usable fix', async () => {
+  canonical = { ...canonical, currentSnapshot: null };
+  const position = (accuracy: number, longitude = 12.3456789) => ({
+    coords: { latitude: 0, longitude, accuracy }, timestamp: Date.now(),
+  } as GeolocationPosition);
+  let observe!: PositionCallback;
+  const clearWatch = jest.fn();
+  Object.assign(navigator.geolocation, {
+    getCurrentPosition: jest.fn((success: PositionCallback) => success(position(500))),
+    watchPosition: jest.fn((callback: PositionCallback) => { observe = callback; return 42; }), clearWatch,
+  });
+  await mount();
+  expect(writes()).toHaveLength(0);
+  await act(async () => { observe(position(7)); });
+  await tick(); await completeBriefing();
+  expect(clearWatch).toHaveBeenCalledWith(42);
+  await act(async () => { observe(position(3, 12.6)); window.dispatchEvent(new Event('focus')); }); await tick();
+  expect(location.currentCoords?.longitude).toBe(12.3456789);
+  for (const path of [API_ROUTES.LOCATION.SNAPSHOT, API_ROUTES.LOCATION.NEWS_BRIEFING, API_ROUTES.MAIN_RUNS.CONTINUE, API_ROUTES.BLOCKS.FAST]) {
+    expect(requests(path)).toHaveLength(1);
+  }
+});
+
+function silentGps(recheckAccuracy: number) {
+  let calls = 0;
+  const gps = {
+    getCurrentPosition: jest.fn((success: PositionCallback) => success({
+      coords: { latitude: 0, longitude: 12.3456789, accuracy: ++calls === 1 ? 500 : recheckAccuracy },
+      timestamp: Date.now(),
+    } as GeolocationPosition)),
+    watchPosition: jest.fn(() => 0), clearWatch: jest.fn(),
+  };
+  Object.assign(navigator.geolocation, gps);
+  return gps;
+}
+
+test('a stationary device gets one bounded fresh read and one waterfall when the watch stays silent', async () => {
+  canonical = { ...canonical, currentSnapshot: null };
+  const gps = silentGps(7);
+  await mount(); await tick(3900);
+  expect(writes()).toHaveLength(0);
+  await tick(200); await completeBriefing(); await tick(18000);
+  expect(gps.getCurrentPosition).toHaveBeenCalledTimes(2);
+  expect(gps.getCurrentPosition).toHaveBeenLastCalledWith(expect.any(Function), expect.any(Function),
+    expect.objectContaining({ maximumAge: 0, enableHighAccuracy: true }));
+  expect(gps.clearWatch).toHaveBeenCalledWith(0);
+  expect(location.locationError).toBeFalsy();
+  for (const path of [API_ROUTES.LOCATION.SNAPSHOT, API_ROUTES.LOCATION.NEWS_BRIEFING, API_ROUTES.MAIN_RUNS.CONTINUE, API_ROUTES.BLOCKS.FAST]) {
+    expect(requests(path)).toHaveLength(1);
+  }
+});
+
+test('an approximate reading with permission keeps the last session observation and never starts a new run', async () => {
+  const gps = silentGps(350);
+  await mount();
+  await act(async () => { void location.refreshGPS(); });
+  await tick(18000);
+  expect(location.locationError).toMatchObject({ code: 'location_accuracy', message: expect.stringContaining('±350 m') });
+  expect(location.lastSnapshotId).toBe(SOURCE);
+  expect(location.contextReady).toBe(false);
+  expect(location.isUpdating).toBe(false);
+  await act(async () => { window.dispatchEvent(new Event('focus')); }); await tick(18000);
+  expect(gps.getCurrentPosition).toHaveBeenCalledTimes(2);
+  expect(gps.clearWatch).toHaveBeenCalledTimes(1);
+  expect(writes()).toHaveLength(0);
+});
+
+test('revoking permission cancels the scheduled recheck as well as the temporary watch', async () => {
+  canonical = { ...canonical, currentSnapshot: null };
+  const gps = silentGps(7);
+  await mount();
+  await act(async () => { permission.state = 'denied'; permission.dispatchEvent(new Event('change')); });
+  await tick(18000);
+  expect(gps.getCurrentPosition).toHaveBeenCalledTimes(1);
+  expect(gps.clearWatch).toHaveBeenCalledWith(0);
+  expect(location.locationError?.code).toBe('location_permission_denied');
+  expect(writes()).toHaveLength(0);
+});
+
+test('a failed automatic admission cannot be replayed by focus or a settings readback', async () => {
+  const route = jest.mocked(fetch).getMockImplementation()!;
+  jest.mocked(fetch).mockImplementation((input, init) => String(input) === API_ROUTES.MAIN_RUNS.CONTINUE
+    ? Promise.reject(new TypeError('Network failure')) : route(input, init));
+  await mount(); await completeBriefing();
+  expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(1);
+  await act(async () => { window.dispatchEvent(new Event('focus')); }); await tick();
+  await act(async () => { await setup.finishSave(); }); await tick();
+  expect(requests(API_ROUTES.MAIN_RUNS.CONTINUE)).toHaveLength(1);
+  expect(requests(API_ROUTES.BLOCKS.FAST)).toHaveLength(0);
+});
+
+test('a hanging setup read times out without starting GPS or leaving a spinner', async () => {
+  const pending = deferred<Response>();
+  jest.mocked(fetch).mockImplementationOnce(() => pending.promise);
+  await mount(); await tick(20000);
+  expect(setup.loading).toBe(false);
+  expect(setup.error).toContain('timed out');
+  expect(requests(API_ROUTES.MAIN_RUNS.SETUP)[0][1]?.signal?.aborted).toBe(true);
+  expect(writes()).toHaveLength(0);
+  expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+  await act(async () => pending.resolve(response(canonical)));
+  expect(setup.setup).toBeNull();
+});
+
 test('active preparation owns its canonical read and completion does not duplicate or supersede it', async () => {
   canonical = { ...canonical, currentSnapshot: null };
   const preparing = deferred<Response>(); preparationResponse = preparing.promise;

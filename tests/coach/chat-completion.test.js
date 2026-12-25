@@ -7,6 +7,7 @@ const { TextEncoder, Response, ReadableStream, console, AbortSignal } = globalTh
 import { describe, test, expect, jest, beforeEach } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
+import { drizzle } from 'drizzle-orm/pg-proxy';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const appendFile = jest.fn(async () => {});
@@ -45,7 +46,14 @@ jest.unstable_mockModule('../../server/middleware/require-snapshot-ownership.js'
 jest.unstable_mockModule('../../server/middleware/rate-limit.js', () => ({ voiceTurnsLimiter: (_r, _s, n) => n() }));
 jest.unstable_mockModule('../../server/agent/enhanced-context.js', () => ({ getEnhancedProjectContext: async () => '' }));
 const chain = () => { const c = {}; for (const m of ['select', 'from', 'where', 'orderBy', 'limit', 'insert', 'values', 'update', 'set']) c[m] = () => c; c.then = (res) => res([]); c.execute = async () => ({ rows: [] }); return c; };
-jest.unstable_mockModule('../../server/db/drizzle.js', () => ({ db: chain() }));
+const mockDb = chain();
+const snapshotQueries = [];
+const snapshotDB = drizzle(async (query, params) => {
+  snapshotQueries.push({ query, params });
+  return { rows: [] };
+});
+mockDb.select = fields => fields?.snapshot_id ? snapshotDB.select(fields) : mockDb;
+jest.unstable_mockModule('../../server/db/drizzle.js', () => ({ db: mockDb }));
 jest.unstable_mockModule('../../server/lib/ai/rideshare-coach-dal.js', () => ({ rideshareCoachDAL: {
   saveCoachOfferDecision: offerWrite, updateCoachOfferDecision: offerWrite, updateOfferIntelligence: offerWrite,
   resolveStrategyToSnapshot: async () => null,
@@ -192,6 +200,17 @@ describe('POST /api/chat completion truthfulness (real router)', () => {
     expect(assistantHistory()).toHaveLength(0);
   });
 
+  test('a failed quota stream ends with a safe, actionable receipt and no action or assistant write', async () => {
+    providerEvents = [{ type: 'response.created' }, { type: 'response.in_progress' },
+      { type: 'error', message: 'upstream-private' },
+      { type: 'response.failed', response: { error: { type: 'insufficient_quota', message: 'upstream-private' } } }];
+    const r = await ask('check the area');
+    expect(r.events).toEqual([{ done: true, code: 'coach_unavailable', error: expect.stringMatching(/temporarily unavailable/i) }]);
+    expect(r.raw).not.toMatch(/upstream-private|quota|enable GPS/i);
+    expect(calls.memo).toHaveLength(0);
+    expect(calls.tips).toHaveLength(0);
+    expect(assistantHistory()).toHaveLength(0);
+  });
   test('completed provider with malformed action JSON: zero writes, reported parse failure, truthful final text and history', async () => {
     providerEvents = completed('Saved your report. [COACH_MEMO: {"type":"bug","title":"Synthetic issue","detail":"Synthetic detail",}]');
     const r = await ask('note this');
@@ -259,6 +278,27 @@ describe('POST /api/chat completion truthfulness (real router)', () => {
 
 describe('Coach authoritative context and request lifecycle', () => {
   const coachId = '22222222-2222-4222-8222-222222222222';
+  test('without an ID only the current session pointer can supply location', async () => {
+    snapshotQueries.length = 0;
+    const result = await request(app).post('/api/chat').send({ message: 'Where am I?' });
+    expect(result.body.code).toBe('missing_timezone');
+    expect(snapshotQueries).toHaveLength(1);
+    const { query, params } = snapshotQueries[0];
+    expect(query).toContain('"users"."current_snapshot_id" = "snapshots"."snapshot_id"');
+    expect(query).toContain('"snapshots"."session_id" = "users"."session_id"');
+    expect(query).toContain('"snapshots"."user_id" = "users"."user_id"');
+    expect(query).toContain("context_kind");
+    expect(params.slice(0, 2)).toEqual([USER, 's1']);
+    expect(contextReads).toHaveLength(0);
+    expect(providerPrompts).toHaveLength(0);
+  });
+  test('a prior login’s saved source cannot stand in for current location', async () => {
+    ownedSource = { snapshot_id: 'old-source', session_id: 'previous' };
+    const result = await request(app).post('/api/chat').send({ message: 'Where am I?', snapshotId: 'old-source' });
+    expect(result.status).toBe(409);
+    expect(contextReads).toHaveLength(0);
+    expect(providerPrompts).toHaveLength(0);
+  });
   test('explicit Coach observation and stable saved source are independently loaded without changing the thread source', async () => {
     coachSnapshot = { snapshot_id: coachId, city: 'Los Angeles', state: 'CA', timezone: 'America/Los_Angeles' };
     currentContext = { snapshot: coachSnapshot, sourceSnapshot: { snapshot_id: 'source-1', timezone: 'America/Chicago', city: 'Dallas' },

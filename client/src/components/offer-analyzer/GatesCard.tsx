@@ -34,10 +34,10 @@ export default function GatesCard({ form }: Props) {
   };
 
   return (
-    <Card className="bg-white border-gray-200 shadow-sm">
+    <Card className="border-blue-100 shadow-md dark:border-slate-700">
       <CardHeader className="pb-4">
         <CardTitle className="flex items-center gap-2 text-lg">
-          <ShieldCheck className="h-5 w-5 text-blue-500" />
+          <ShieldCheck className="h-5 w-5 text-blue-600 dark:text-blue-400" />
           Gates
         </CardTitle>
         <CardDescription>Hard pass/fail checks applied before rates</CardDescription>
@@ -54,7 +54,7 @@ export default function GatesCard({ form }: Props) {
           help="Reject when a rider rating is visible and below this."
         />
 
-        <Separator className="bg-gray-200" />
+        <Separator />
 
         <SwitchRow
           label="Require Verified rider"

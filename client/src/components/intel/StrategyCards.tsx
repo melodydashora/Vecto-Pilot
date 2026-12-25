@@ -28,7 +28,7 @@ export function StrategicPrinciples({ recommendedStrategy }: { recommendedStrate
             <h3 className="text-xl font-bold text-gray-900">The "Ant" Strategy</h3>
           </div>
           {recommendedStrategy === 'dense' && (
-            <Badge className="bg-blue-100 text-blue-700 border-blue-200">
+            <Badge variant="outline" className="bg-blue-100 text-blue-700 border-blue-200">
               <Star className="w-3 h-3 mr-1" /> Recommended
             </Badge>
           )}
@@ -38,19 +38,19 @@ export function StrategicPrinciples({ recommendedStrategy }: { recommendedStrate
         </p>
         <ul className="space-y-2 text-sm text-gray-600">
           <li className="flex items-start gap-2">
-            <span className="text-blue-500 font-bold">✓</span>
+            <span className="text-blue-700 font-bold">✓</span>
             Accept everything under 15 mins.
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-blue-500 font-bold">✓</span>
+            <span className="text-blue-700 font-bold">✓</span>
             Stay in the high-density core.
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-blue-500 font-bold">✓</span>
+            <span className="text-blue-700 font-bold">✓</span>
             Turn on "Stop New Requests" during rides to prevent being dragged out of the zone.
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-blue-500 font-bold">✓</span>
+            <span className="text-blue-700 font-bold">✓</span>
             Goal: Volume (3-4 rides/hr).
           </li>
         </ul>
@@ -66,7 +66,7 @@ export function StrategicPrinciples({ recommendedStrategy }: { recommendedStrate
             <h3 className="text-xl font-bold text-gray-900">The "Sniper" Strategy</h3>
           </div>
           {recommendedStrategy === 'sprawl' && (
-            <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200">
+            <Badge variant="outline" className="bg-emerald-100 text-emerald-700 border-emerald-200">
               <Star className="w-3 h-3 mr-1" /> Recommended
             </Badge>
           )}
@@ -76,19 +76,19 @@ export function StrategicPrinciples({ recommendedStrategy }: { recommendedStrate
         </p>
         <ul className="space-y-2 text-sm text-gray-600">
           <li className="flex items-start gap-2">
-            <span className="text-emerald-500 font-bold">✓</span>
+            <span className="text-emerald-700 font-bold">✓</span>
             Decline short trips (under $10).
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-emerald-500 font-bold">✓</span>
+            <span className="text-emerald-700 font-bold">✓</span>
             Position in wealthy suburbs at 4:00 AM.
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-emerald-500 font-bold">✓</span>
+            <span className="text-emerald-700 font-bold">✓</span>
             Use Destination Filters aggressively to return to the hub.
           </li>
           <li className="flex items-start gap-2">
-            <span className="text-emerald-500 font-bold">✓</span>
+            <span className="text-emerald-700 font-bold">✓</span>
             Goal: High $/Mile, low stress.
           </li>
         </ul>
@@ -102,7 +102,7 @@ export function StrategicPrinciples({ recommendedStrategy }: { recommendedStrate
               <span className="bg-purple-100 text-purple-700 p-2 rounded-lg text-xl">🎉</span>
               <h3 className="text-xl font-bold text-gray-900">The "Night Owl" Strategy</h3>
             </div>
-            <Badge className="bg-purple-100 text-purple-700 border-purple-200">
+            <Badge variant="outline" className="bg-purple-100 text-purple-700 border-purple-200">
               <Star className="w-3 h-3 mr-1" /> Recommended for Your Market
             </Badge>
           </div>
@@ -112,29 +112,29 @@ export function StrategicPrinciples({ recommendedStrategy }: { recommendedStrate
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <ul className="space-y-2 text-sm text-gray-600">
               <li className="flex items-start gap-2">
-                <span className="text-purple-500 font-bold">✓</span>
+                <span className="text-violet-700 font-bold">✓</span>
                 Sleep all day, drive 4PM - 4AM.
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-purple-500 font-bold">✓</span>
+                <span className="text-violet-700 font-bold">✓</span>
                 Know event schedules (concerts, games, conventions).
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-purple-500 font-bold">✓</span>
+                <span className="text-violet-700 font-bold">✓</span>
                 Stay near nightlife districts after 10PM.
               </li>
             </ul>
             <ul className="space-y-2 text-sm text-gray-600">
               <li className="flex items-start gap-2">
-                <span className="text-purple-500 font-bold">✓</span>
+                <span className="text-violet-700 font-bold">✓</span>
                 Prepare for drunk/difficult passengers.
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-purple-500 font-bold">✓</span>
+                <span className="text-violet-700 font-bold">✓</span>
                 Weekends are your money days.
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-purple-500 font-bold">✓</span>
+                <span className="text-violet-700 font-bold">✓</span>
                 Avoid mornings - it's recovery time for the city.
               </li>
             </ul>
@@ -160,11 +160,11 @@ export function MarketStrategies({ strategies, title = 'Market-Specific Strategi
 
   return (
     <Card className="shadow-lg border-indigo-200">
-      <CardHeader className="bg-gradient-to-r from-indigo-50 to-purple-50 border-b border-indigo-100">
+      <CardHeader className="bg-gradient-to-r from-indigo-50 to-purple-50 text-slate-900 border-b border-indigo-100">
         <CardTitle className="text-lg flex items-center gap-2">
           <Target className="w-5 h-5 text-indigo-600" />
           {title}
-          <Badge variant="secondary" className="ml-2">
+          <Badge variant="secondary" className="ml-2 bg-yellow-400 text-slate-900 hover:bg-yellow-300">
             {strategies.length}
           </Badge>
         </CardTitle>
@@ -188,7 +188,7 @@ export function MarketStrategies({ strategies, title = 'Market-Specific Strategi
                       <div className="flex items-center gap-2 flex-wrap">
                         <h4 className="font-semibold text-gray-900">{strategy.title}</h4>
                         {strategy.platform !== 'both' && (
-                          <Badge variant="outline" className="text-xs capitalize">
+                          <Badge variant="outline" className="text-xs capitalize text-slate-700">
                             {strategy.platform}
                           </Badge>
                         )}
@@ -204,13 +204,13 @@ export function MarketStrategies({ strategies, title = 'Market-Specific Strategi
                       )}
                     </div>
                     <div className="flex items-center gap-2 ml-2">
-                      <span className="text-xs text-gray-400 hidden sm:inline">
+                      <span className="text-xs text-slate-600 hidden sm:inline">
                         Priority: {strategy.priority}%
                       </span>
                       {isExpanded ? (
-                        <ChevronUp className="w-5 h-5 text-gray-400" />
+                        <ChevronUp className="w-5 h-5 text-slate-600" />
                       ) : (
-                        <ChevronDown className="w-5 h-5 text-gray-400" />
+                        <ChevronDown className="w-5 h-5 text-slate-600" />
                       )}
                     </div>
                   </div>
@@ -221,10 +221,10 @@ export function MarketStrategies({ strategies, title = 'Market-Specific Strategi
 
                       {strategy.neighborhoods && strategy.neighborhoods.length > 0 && (
                         <div className="mt-3">
-                          <span className="text-xs font-semibold text-gray-500 uppercase">Areas:</span>
+                          <span className="text-xs font-semibold text-slate-600 uppercase">Areas:</span>
                           <div className="flex flex-wrap gap-1.5 mt-1">
                             {strategy.neighborhoods.map((n, i) => (
-                              <span key={i} className="text-xs bg-gray-100 px-2 py-1 rounded">
+                              <span key={i} className="text-xs bg-gray-100 text-slate-700 px-2 py-1 rounded">
                                 {n}
                               </span>
                             ))}
@@ -235,14 +235,14 @@ export function MarketStrategies({ strategies, title = 'Market-Specific Strategi
                       {strategy.tags && strategy.tags.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-3">
                           {strategy.tags.map((tag, i) => (
-                            <Badge key={i} variant="outline" className="text-xs">
+                            <Badge key={i} variant="outline" className="text-xs text-slate-700">
                               #{tag}
                             </Badge>
                           ))}
                         </div>
                       )}
 
-                      <div className="flex items-center gap-4 mt-3 pt-2 border-t border-gray-100 text-xs text-gray-400">
+                      <div className="flex items-center gap-4 mt-3 pt-2 border-t border-gray-100 text-xs text-slate-600">
                         <span>Confidence: {strategy.confidence}%</span>
                         <span>Source: {strategy.source}</span>
                       </div>
@@ -269,11 +269,11 @@ export function TimingAdvice({ timing }: TimingCardsProps) {
 
   return (
     <Card className="shadow-lg border-cyan-200">
-      <CardHeader className="bg-gradient-to-r from-cyan-50 to-sky-50 border-b border-cyan-100">
+      <CardHeader className="bg-gradient-to-r from-cyan-50 to-sky-50 text-slate-900 border-b border-cyan-100">
         <CardTitle className="text-lg flex items-center gap-2">
           <Clock className="w-5 h-5 text-cyan-600" />
           When to Drive
-          <Badge variant="secondary" className="ml-2">{timing.length}</Badge>
+          <Badge variant="secondary" className="ml-2 bg-yellow-400 text-slate-900 hover:bg-yellow-300">{timing.length}</Badge>
         </CardTitle>
       </CardHeader>
       <CardContent className="p-4">

@@ -1,6 +1,8 @@
 // Coach-only Responses adapter. Other role transports remain unchanged.
 // The server's canonical chat handler still owns context, validation and writes.
 
+import { CoachProviderError, openAIFailureReason, openAIHttpFailure } from './openai-failure.js';
+
 function inputPart(part) {
   if (typeof part.text === 'string') return { type: 'input_text', text: part.text };
   const file = part.inline_data;
@@ -33,7 +35,7 @@ export function buildCoachResponseRequest(config, { system, messageHistory }) {
 }
 
 export async function callCoachResponses(config, params, { fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY } = {}) {
-  if (!apiKey) throw new Error('Coach provider is not configured: OPENAI_API_KEY is missing');
+  if (!apiKey) throw Object.assign(new Error('Coach provider is not configured'), { code: 'coach_not_configured' });
   const signal = params.signal
     ? AbortSignal.any([params.signal, AbortSignal.timeout(180_000)])
     : AbortSignal.timeout(180_000);
@@ -48,12 +50,12 @@ export async function callCoachResponses(config, params, { fetchImpl = fetch, ap
 // Normalize semantic Responses events to the Coach contract. An interrupted or
 // incomplete stream must never execute action tags from partial generated text.
 export async function* readCoachResponse(response) {
-  if (!response.ok) throw new Error(`Coach provider returned HTTP ${response.status}`);
+  if (!response.ok) throw new CoachProviderError(await openAIHttpFailure(response), response.status);
   if (!response.body) throw new Error('Coach provider returned no response stream');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  let completed = false;
+  let failure = null;
   const parse = line => {
     if (!line.startsWith('data:')) return null;
     const raw = line.slice(5).trim();
@@ -62,10 +64,20 @@ export async function* readCoachResponse(response) {
   };
   function normalize(event) {
     if (!event) return null;
+    // A generic error can precede response.failed, which carries the actual
+    // reason. Ignore all subsequent output, even a contradictory completion.
+    if (event.type === 'error') {
+      failure ??= new CoachProviderError(openAIFailureReason(event));
+      if (failure.reason !== 'provider_failed') throw failure;
+      return null;
+    }
+    if (event.type === 'response.failed' || event.type === 'response.incomplete') {
+      throw new CoachProviderError(openAIFailureReason(event));
+    }
+    if (failure) return null;
     if (event.type === 'response.output_text.delta') return { delta: event.delta };
     if (event.type === 'response.completed') {
-      if (event.response?.status !== 'completed') throw new Error('Coach response did not complete');
-      completed = true;
+      if (event.response?.status !== 'completed') throw new CoachProviderError(openAIFailureReason(event));
       const sources = new Map();
       for (const item of event.response.output || []) {
         for (const part of item.content || []) {
@@ -79,14 +91,20 @@ export async function* readCoachResponse(response) {
       const links = [...sources].map(([url, title]) => `[${title}](${url.replace(/\)/g, '%29')})`);
       return { completed: true, model: event.response.model, ...(links.length && { delta: `\n\nSources: ${links.join(', ')}` }) };
     }
-    if (['error', 'response.failed', 'response.incomplete'].includes(event.type)) {
-      throw new Error('Coach provider could not complete the response. No requested changes were applied.');
-    }
     return null;
   }
   try {
     for (;;) {
-      const { value, done } = await reader.read();
+      // Do not wait for the full request deadline if an upstream error
+      // arrives without a terminal event or an EOF.
+      let timer;
+      let chunk;
+      try {
+        chunk = failure ? await Promise.race([
+          reader.read(), new Promise((_, reject) => { timer = setTimeout(() => reject(failure), 1000); }),
+        ]) : await reader.read();
+      } finally { clearTimeout(timer); }
+      const { value, done } = chunk;
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
@@ -94,10 +112,12 @@ export async function* readCoachResponse(response) {
       for (const line of lines) {
         const event = normalize(parse(line.replace(/\r$/, '')));
         if (event) yield event;
+        if (event?.completed) return;
       }
       if (done) break;
     }
-    if (!completed) throw new Error('Coach connection ended before confirmation. No requested changes were applied.');
+    if (failure) throw failure;
+    throw new Error('Coach connection ended before confirmation. No requested changes were applied.');
   } finally {
     try { await reader.cancel(); } finally { reader.releaseLock(); }
   }

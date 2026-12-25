@@ -300,6 +300,14 @@ test('incomplete saved setup still requests location first and leaves history ac
   expect(within(popup).queryByText('Fixture Car')).not.toBeInTheDocument();
   await settledClick(within(popup).getByRole('button', { name: 'Close' }));
   await settledClick(screen.getByRole('link', { name: 'Offer Analyzer history' }));
+  // History stays mounted behind Options. Navigate through the actual tabs
+  // before checking that the driver's records can be read during a hold.
+  const daily = await screen.findByRole('tab', { name: 'Daily Offers' });
+  fireEvent.mouseDown(daily, { button: 0, ctrlKey: false });
+  expect(daily).toHaveAttribute('aria-selected', 'true');
   expect(await screen.findByText('Owned saved offers')).toBeVisible();
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Charts' }), { button: 0, ctrlKey: false });
+  expect(await screen.findByText('Owned saved earnings')).toBeVisible();
+  expect(screen.getByText('Owned saved offers')).not.toBeVisible();
   assertHeld();
 });

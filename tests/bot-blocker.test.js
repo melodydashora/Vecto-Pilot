@@ -2,6 +2,12 @@
 // 2026-04-10: Tests for bot blocker middleware — allowlists and blocking
 import { jest, describe, it, expect } from '@jest/globals';
 import { botBlocker } from '../server/middleware/bot-blocker.js';
+import { configureHealthEndpoints } from '../server/bootstrap/health.js';
+import express from 'express';
+import request from 'supertest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 function mockReq(path, userAgent = 'Mozilla/5.0 Chrome/120') {
   return {
@@ -24,6 +30,25 @@ function mockRes() {
 }
 
 describe('botBlocker', () => {
+  it('serves readiness only for automatic root probes and leaves protected paths blocked', async () => {
+    const dist = mkdtempSync(join(tmpdir(), 'vecto-probe-'));
+    try {
+      const app = express();
+      app.use(botBlocker);
+      configureHealthEndpoints(app, dist, 'test');
+      app.use(express.static(dist));
+      const client = request(app);
+      await client.get('/').set('User-Agent', 'curl/8').expect(503, 'NOT READY');
+      writeFileSync(join(dist, 'index.html'), 'app shell');
+      await client.get('/').set('User-Agent', 'Go-http-client/1.1').expect('Cache-Control', 'no-store').expect(200, 'READY');
+      await client.head('/').unset('User-Agent').expect(200);
+      await client.get('/').set('User-Agent', 'Mozilla/5.0').expect(200, 'app shell');
+      await client.post('/').set('User-Agent', 'curl/8').expect(403);
+      await client.get('/api/chat').set('User-Agent', 'curl/8').expect(403);
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  });
   it('allows /__replit paths through', () => {
     const next = jest.fn();
     botBlocker(mockReq('/__replit'), mockRes(), next);

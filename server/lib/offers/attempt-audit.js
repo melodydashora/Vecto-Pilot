@@ -17,6 +17,8 @@ const REASONS = new Set([
   'judgment_conflict', 'judgment_unavailable', 'product_conflict', 'extraction_conflict',
   'implausible_parse', 'delivery_accept', 'delivery_too_far', 'delivery_low_mi',
   'delivery_low_hr', 'delivery_off',
+  'phase1_timeout', 'incomplete_ride', 'carplay', 'gallery', 'not_offer',
+  'ambiguous_capture', 'payload_too_large',
 ]);
 const INSTANCE_ID = randomUUID();
 const PRESENTATIONS = ['reserve', 'exclusive', 'match', 'trip_radar'];
@@ -67,7 +69,7 @@ export function auditFields(fields = {}) {
     // The parser defaults missing input to ride. Require an observed product label.
     offer_kind: product ? oneOf(fields.offer_kind, ['ride', 'delivery']) : null,
     phase1_authoritative: typeof fields.phase1_authoritative === 'boolean' ? fields.phase1_authoritative : null,
-    http_status: [200, 400, 500].includes(fields.http_status) ? fields.http_status : null,
+    http_status: [200, 400, 413, 500].includes(fields.http_status) ? fields.http_status : null,
     duplicate_age_ms: integer(fields.duplicate_age_ms),
     offer_id: identifier(fields.offer_id),
     duplicate_of: identifier(fields.duplicate_of),

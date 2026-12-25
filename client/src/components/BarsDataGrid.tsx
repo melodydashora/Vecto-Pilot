@@ -48,10 +48,10 @@ interface BarsTableProps {
 // This component receives Strategy's heuristic grade, not a Google price level.
 function getGradeTier(venue: VenueCandidate): { tier: string; color: string; priority: number } {
   const grade = venue.valueGrade;
-  if (grade === 'A') return { tier: 'Grade A', color: 'text-amber-600', priority: 3 };
-  if (grade === 'B') return { tier: 'Grade B', color: 'text-gray-700', priority: 2 };
-  if (grade === 'C') return { tier: 'Grade C', color: 'text-gray-500', priority: 1 };
-  return { tier: 'Unrated', color: 'text-gray-500', priority: 0 };
+  if (grade === 'A') return { tier: 'Grade A', color: 'text-amber-700 dark:text-amber-300', priority: 3 };
+  if (grade === 'B') return { tier: 'Grade B', color: 'text-slate-700 dark:text-slate-200', priority: 2 };
+  if (grade === 'C') return { tier: 'Grade C', color: 'text-slate-600 dark:text-slate-300', priority: 1 };
+  return { tier: 'Unrated', color: 'text-slate-600 dark:text-slate-300', priority: 0 };
 }
 
 // Extract closing time from business hours
@@ -207,10 +207,10 @@ export default function BarsTable({ blocks }: BarsTableProps) {
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <h3 className="text-base font-semibold text-gray-800">Late Night Hotspots</h3>
-          <span className="text-xs text-gray-500">({sortedBars.length} venues)</span>
+          <h3 className="text-base font-semibold text-slate-800 dark:text-slate-100">Late Night Hotspots</h3>
+          <span className="text-xs text-slate-600 dark:text-slate-300">({sortedBars.length} venues)</span>
         </div>
-        <div className="flex items-center gap-1 text-xs text-gray-500">
+        <div className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
           <span>Sorted by strategy grade</span>
         </div>
       </div>
@@ -231,10 +231,10 @@ export default function BarsTable({ blocks }: BarsTableProps) {
               key={idx}
               className={`border transition-all hover:shadow-md ${
                 isOpen === true
-                  ? "border-green-200 bg-green-50/30"
+                  ? "border-green-200 bg-green-50 dark:bg-green-950 dark:border-green-800"
                   : isOpen === false
-                  ? "border-gray-200 bg-gray-50/50 opacity-60"
-                  : "border-purple-200 bg-white"
+                  ? "border-gray-200 bg-slate-50 dark:bg-slate-900 dark:border-slate-700"
+                  : "border-violet-200 bg-card dark:border-violet-900"
               }`}
               data-testid={`venue-card-${idx}`}
             >
@@ -249,7 +249,7 @@ export default function BarsTable({ blocks }: BarsTableProps) {
                   <div className="flex-1 min-w-0">
                     {/* Row 1: Name + Price Tier */}
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-semibold text-gray-900 truncate">{bar.name}</h4>
+                      <h4 className="font-semibold text-slate-900 dark:text-slate-100 truncate">{bar.name}</h4>
                       <span className={`font-bold text-lg ${priceTier.color} flex-shrink-0`}>
                         {priceTier.tier}
                       </span>
@@ -258,8 +258,8 @@ export default function BarsTable({ blocks }: BarsTableProps) {
                     {/* Row 2: Address */}
                     {bar.address && (
                       <div className="flex items-center gap-1 mt-1">
-                        <MapPin className="w-3 h-3 text-gray-400 flex-shrink-0" />
-                        <span className="text-xs text-gray-600 truncate">{bar.address}</span>
+                        <MapPin className="w-3 h-3 text-slate-600 dark:text-slate-400 flex-shrink-0" />
+                        <span className="text-xs text-slate-600 dark:text-slate-300 truncate">{bar.address}</span>
                       </div>
                     )}
 
@@ -269,13 +269,13 @@ export default function BarsTable({ blocks }: BarsTableProps) {
                       {todayHours && (
                         <div className="flex items-center gap-1">
                           <Clock className="w-3 h-3 text-blue-500 flex-shrink-0" />
-                          <span className="text-xs text-gray-700 font-mono">{todayHours}</span>
+                          <span className="text-xs text-slate-700 dark:text-slate-200 font-mono">{todayHours}</span>
                         </div>
                       )}
 
                       {/* Closing Time Badge */}
                       {closingTime && (
-                        <Badge className="bg-orange-100 text-orange-700 border-0 text-xs">
+                        <Badge className="bg-orange-100 text-orange-800 border-0 text-xs">
                           Closes {closingTime}
                         </Badge>
                       )}
@@ -284,10 +284,10 @@ export default function BarsTable({ blocks }: BarsTableProps) {
                       <Badge
                         className={`text-xs ${
                           isOpen === true
-                            ? "bg-green-100 text-green-700 border-0"
+                            ? "bg-green-100 text-green-800 border-0"
                             : isOpen === false
                             ? "bg-red-100 text-red-700 border-0"
-                            : "bg-gray-100 text-gray-600 border-0"
+                            : "bg-gray-100 text-slate-700 border-0"
                         }`}
                       >
                         {isOpen === true ? "Open Now" : isOpen === false ? "Closed" : "Hours Unknown"}
@@ -295,8 +295,8 @@ export default function BarsTable({ blocks }: BarsTableProps) {
                     </div>
 
                     {/* Row 4: Distance + Drive Time + Navigate Button */}
-                    <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
-                      <div className="flex items-center gap-3 text-xs text-gray-500">
+                    <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                      <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
                         {distance && <span>{distance} mi</span>}
                         {driveTime && <span>~{driveTime} min drive</span>}
                       </div>

@@ -1,8 +1,19 @@
 import { describe, test, expect } from '@jest/globals';
-import { normalizeCoordinates, validateGpsFix, GPS_MAX_AGE_MS, GPS_MAX_ACCURACY_METERS } from '../../shared/coordinates.js';
+import { formatCoordinate, normalizeCoordinates, validateGpsFix, GPS_MAX_AGE_MS, GPS_MAX_ACCURACY_METERS } from '../../shared/coordinates.js';
 import { coordsKey, parseCoordKey } from '../../server/lib/location/coords-key.js';
 
 describe('canonical coordinate boundary', () => {
+  test.each([
+    [0, '0.000000'], [-0, '0.000000'], [180, '180.000000'], [-12.3, '-12.300000'],
+    [1.123456789, '1.123456789'], [-1.23456789e-7, '-0.000000123456789'],
+    [Number.MIN_VALUE, '0.' + '0'.repeat(323) + '5'],
+  ])('transports %s with at least six decimals and no rounding', (value, text) => {
+    expect(formatCoordinate(value)).toBe(text);
+    expect(normalizeCoordinates(0, text)).toEqual({ lat: 0, lng: value || 0 });
+  });
+  test.each([NaN, Infinity, 181, null, '12'])('rejects an invalid numeric coordinate %s for transport', value => {
+    expect(() => formatCoordinate(value)).toThrow(RangeError);
+  });
   test.each([
     [0, 0, '0.000000_0.000000'], [-0, 0, '0.000000_0.000000'],
     [90, 180, '90.000000_180.000000'], [-90, -180, '-90.000000_-180.000000'],
@@ -47,6 +58,14 @@ describe('measured GPS quality, separate from coordinate formatting', () => {
   });
   test.each([undefined, null, 0, -1, NaN, Infinity, '8', GPS_MAX_ACCURACY_METERS + 0.01])('rejects missing/coarse/invalid measured accuracy: %s', accuracy => {
     expect(validateGpsFix({ ...fix(), accuracy }, now).ok).toBe(false);
+  });
+  test('distinguishes missing accuracy from an approximate reading without assuming permission was denied', () => {
+    expect(validateGpsFix({ ...fix(), accuracy: null }, now)).toMatchObject({
+      reason: 'accuracy', error: expect.stringContaining('didn’t report GPS accuracy'),
+    });
+    expect(validateGpsFix({ ...fix(), accuracy: 100.01 }, now)).toMatchObject({
+      reason: 'accuracy', error: 'GPS accuracy is ±101 m. We need 100 m or better.',
+    });
   });
   test('age and measured accuracy accept their inclusive limit, then refuse stale data', () => {
     expect(validateGpsFix({ ...fix(), accuracy: GPS_MAX_ACCURACY_METERS, timestamp: now - GPS_MAX_AGE_MS }, now).ok).toBe(true);

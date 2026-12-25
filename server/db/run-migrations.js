@@ -51,6 +51,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { databaseConnectionConfig } from './connection-config.js';
+import { applyBriefingFollowups, FOLLOWUPS_FILE } from './briefing-followups-migration.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_MIGRATIONS_DIR = path.join(__dirname, '..', '..', 'migrations');
@@ -244,18 +245,28 @@ export async function runMigrations({ migrationsDir = DEFAULT_MIGRATIONS_DIR } =
 
       log(`applying ${filename}...`);
       const started = Date.now();
+      const followups = filename === FOLLOWUPS_FILE;
       try {
-        // One simple-query per file: multi-statement scripts run in an
-        // implicit transaction (their own BEGIN/COMMIT, where present, is
-        // honored); an error aborts the whole file's work.
-        await client.query(content);
+        if (followups) {
+          // This reviewed file contains no transaction control. Commit its
+          // queue and ledger receipt together, including after a partial publish.
+          await client.query('BEGIN');
+          await applyBriefingFollowups(client, { content, checksum });
+        } else {
+          // Other files can carry their own BEGIN/COMMIT.
+          await client.query(content);
+        }
+        await client.query(
+          'INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)',
+          [filename, checksum]
+        );
+        if (followups) await client.query('COMMIT');
       } catch (err) {
+        if (followups) {
+          try { await client.query('ROLLBACK'); } catch { /* disconnect also rolls back */ }
+        }
         throw new Error(`[MIGRATIONS] ${filename} failed: ${err.message}`, { cause: err });
       }
-      await client.query(
-        'INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)',
-        [filename, checksum]
-      );
       applied.push(filename);
       log(`applied ${filename} in ${Date.now() - started}ms`);
     }

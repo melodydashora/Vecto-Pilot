@@ -19,8 +19,8 @@ interface Summary {
   };
 }
 const config = {
-  analyzer: { label: 'Offer Analyzer recommendation', color: 'hsl(var(--primary))' },
-  driver: { label: 'Your recorded decision', color: 'hsl(var(--success))' },
+  analyzer: { label: 'Offer Analyzer recommendation', theme: { light: 'var(--color-blue-600)', dark: 'var(--color-blue-400)' } },
+  driver: { label: 'Your recorded decision', theme: { light: 'var(--color-amber-700)', dark: 'var(--color-amber-400)' } },
 } satisfies ChartConfig;
 
 function validSummary(value: Summary, period: Period, date: string, timeZone: string): boolean {
@@ -114,31 +114,31 @@ export default function OffersDecisionChart({ refreshToken, selectedDate: select
     { decision: 'Accept', analyzer: stats.analyzer_accepted, driver: stats.driver_accepted },
     { decision: 'Reject', analyzer: stats.analyzer_rejected, driver: stats.driver_rejected },
   ] : [];
-  return <section aria-labelledby="offer-decisions-heading" className="space-y-3 border-b border-gray-200 pb-4">
+  return <section aria-labelledby="offer-decisions-heading" className="space-y-3 border-b border-border pb-4">
     <div className="flex items-center justify-between gap-3 flex-wrap">
-      <h3 id="offer-decisions-heading" className="font-medium text-gray-900">Offer outcomes</h3>
-      <label className="text-xs text-gray-600">Period <select aria-label="Decision period" value={period} onChange={event => setPeriod(event.target.value as Period)} className="ml-1 rounded-md border border-gray-300 bg-white p-2 text-gray-900">
+      <h3 id="offer-decisions-heading" className="font-medium text-slate-900 dark:text-slate-100">Offer outcomes</h3>
+      <label className="text-xs text-slate-600 dark:text-slate-300">Period <select aria-label="Decision period" value={period} onChange={event => setPeriod(event.target.value as Period)} className="ml-1 rounded-md border border-slate-300 dark:border-slate-600 bg-background p-2 text-foreground dark:scheme-dark">
         <option value="day">Selected day</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option>
       </select></label>
     </div>
     {period === 'day' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-      <label className="space-y-1 text-sm font-medium text-gray-700" htmlFor="chart-local-date">
+      <label className="space-y-1 text-sm font-medium text-slate-700 dark:text-slate-200" htmlFor="chart-local-date">
         <span>Chart date</span>
         <input id="chart-local-date" type="date" value={selectedDate} onChange={event => { if (event.target.value) changeDate(event.target.value); }}
-          className="block min-h-10 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-gray-900" />
+          className="block min-h-10 w-full rounded-md border border-slate-300 dark:border-slate-600 bg-background px-3 py-2 text-foreground dark:scheme-dark" />
       </label>
-       <p className="text-xs text-gray-500">Local day: {zone.timeZone}, {zone.source === 'GPS' ? 'resolved from GPS' : 'resolved from device timezone'}</p>
+       <p className="text-xs text-slate-600 dark:text-slate-300">Local day: {zone.timeZone}, {zone.source === 'GPS' ? 'resolved from GPS' : 'resolved from device timezone'}</p>
     </div>}
-    <p role="status" className="min-h-5 text-sm text-gray-500">{!current?.data && !current?.error ? 'Loading period counts…' : current?.loading ? 'Updating period counts…' : ''}</p>
-    {current?.error && <div className="space-y-2"><p role="alert" className="text-sm text-gray-600">{current.error}{data ? ' Showing the last loaded counts until a refresh succeeds.' : ''}</p><Button variant="outline" size="sm" onClick={() => setRetry(value => value + 1)}>Retry counts</Button></div>}
+    <p role="status" className="min-h-5 text-sm text-slate-600 dark:text-slate-300">{!current?.data && !current?.error ? 'Loading period counts…' : current?.loading ? 'Updating period counts…' : ''}</p>
+    {current?.error && <div className="space-y-2"><p role="alert" className="text-sm text-slate-600 dark:text-slate-300">{current.error}{data ? ' Showing the last loaded counts until a refresh succeeds.' : ''}</p><Button variant="outline" size="sm" onClick={() => setRetry(value => value + 1)}>Retry counts</Button></div>}
     {data && stats && <>
-      <p className="text-xs text-gray-500 break-words">{period === 'day' ? `Selected day ${selectedDate}` : data.period?.label}. Counts cover all offers in this period.</p>
-      {period !== 'day' && data.period && <p className="text-xs text-gray-500 break-words">
+      <p className="text-xs text-slate-600 dark:text-slate-300 break-words">{period === 'day' ? `Selected day ${selectedDate}` : data.period?.label}. Counts cover all offers in this period.</p>
+      {period !== 'day' && data.period && <p className="text-xs text-slate-600 dark:text-slate-300 break-words">
         From <time dateTime={data.period.start}>{getLocalIso(new Date(data.period.start), zone.timeZone).replace('T', ' ')}</time> (inclusive)
         {' '}to <time dateTime={data.period.end}>{getLocalIso(new Date(data.period.end), zone.timeZone).replace('T', ' ')}</time> (exclusive).
         {' '}Local time: {zone.timeZone}, {zone.source === 'GPS' ? 'resolved from GPS' : 'resolved from device timezone'}.
       </p>}
-      {stats.analyzed === 0 ? <p className="text-sm text-gray-500">No analyzed offers in this period.</p> : <>
+      {stats.analyzed === 0 ? <p className="text-sm text-slate-600 dark:text-slate-300">No analyzed offers in this period.</p> : <>
         <ChartContainer config={config} className="h-[180px] w-full" aria-label={`Offer Analyzer: ${stats.analyzer_accepted} accept, ${stats.analyzer_rejected} reject. You: ${stats.driver_accepted} accepted, ${stats.driver_rejected} rejected.`}>
           <BarChart data={bars} accessibilityLayer margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} /><XAxis dataKey="decision" /><YAxis allowDecimals={false} width={36} />
@@ -146,14 +146,14 @@ export default function OffersDecisionChart({ refreshToken, selectedDate: select
             <Bar dataKey="analyzer" fill="var(--color-analyzer)" radius={3} /><Bar dataKey="driver" fill="var(--color-driver)" radius={3} />
           </BarChart>
         </ChartContainer>
-        <div className="grid grid-cols-2 gap-2 text-xs text-gray-600">
-          <p><span aria-hidden="true" className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-primary" /><span className="font-medium">Offer Analyzer:</span> {stats.analyzer_accepted} accept · {stats.analyzer_rejected} reject</p>
-          <p><span aria-hidden="true" className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-success" /><span className="font-medium">You:</span> {stats.driver_accepted} accepted · {stats.driver_rejected} rejected</p>
+        <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
+          <p><span aria-hidden="true" className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-blue-600 dark:bg-blue-400" /><span className="font-medium">Offer Analyzer:</span> {stats.analyzer_accepted} accept · {stats.analyzer_rejected} reject</p>
+          <p><span aria-hidden="true" className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-amber-700 dark:bg-amber-400" /><span className="font-medium">You:</span> {stats.driver_accepted} accepted · {stats.driver_rejected} rejected</p>
         </div>
       </>}
-      <p className="text-xs text-gray-500">Accepted includes completed. Separate: {stats.cancelled} cancelled · {stats.other} other/error · {stats.unrecorded} not recorded. Offer Analyzer NO DATA: {stats.analyzer_no_data}.</p>
-      <p className="text-sm text-gray-700"><strong>${stats.reported_total.toFixed(2)}</strong> driver-reported earnings across {stats.reported_count} accepted/completed offers with amounts recorded.</p>
-      <p className="text-xs text-gray-500">Offered amounts and rejected offers are not earnings or savings. These counts do not measure VectoPilot’s financial impact.</p>
+      <p className="text-xs text-slate-600 dark:text-slate-300">Accepted includes completed. Separate: {stats.cancelled} cancelled · {stats.other} other/error · {stats.unrecorded} not recorded. Offer Analyzer NO DATA: {stats.analyzer_no_data}.</p>
+      <p className="text-sm text-slate-700 dark:text-slate-200"><strong>${stats.reported_total.toFixed(2)}</strong> driver-reported earnings across {stats.reported_count} accepted/completed offers with amounts recorded.</p>
+      <p className="text-xs text-slate-600 dark:text-slate-300">Offered amounts and rejected offers are not earnings or savings. These counts do not measure VectoPilot’s financial impact.</p>
     </>}
   </section>;
 }

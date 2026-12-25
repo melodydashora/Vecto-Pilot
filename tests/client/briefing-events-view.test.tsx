@@ -1,7 +1,7 @@
 import React from 'react';
 import '@testing-library/jest-dom/jest-globals';
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { STORAGE_KEYS } from '@/constants/storageKeys';
 import { QUERY_KEYS } from '@/constants/apiRoutes';

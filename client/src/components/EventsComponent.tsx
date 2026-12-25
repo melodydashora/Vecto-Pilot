@@ -176,9 +176,9 @@ export default function EventsComponent({ events: savedEvents, isLoading: _isLoa
     // 2026-03-28: Differentiate between "no events at all" and "events found but invalid times"
     const noEventsAtAll = !events || events.length === 0;
     return (
-      <Card className="bg-gradient-to-r from-gray-50 to-slate-50 border-gray-200">
+      <Card className="bg-gradient-to-r text-slate-900 from-gray-50 to-slate-50 border-gray-200">
         <CardContent className="p-6">
-          <div className="flex items-center justify-center py-8 text-gray-500">
+          <div className="flex items-center justify-center py-8 text-slate-600">
             <AlertCircle className="w-5 h-5 mr-2" />
             <span>
               {noEventsAtAll
@@ -187,7 +187,7 @@ export default function EventsComponent({ events: savedEvents, isLoading: _isLoa
             </span>
           </div>
           {!noEventsAtAll && invalidEvents.length > 0 && (
-            <p className="text-xs text-center text-gray-400 mt-2">
+            <p className="text-xs text-center text-slate-600 mt-2">
               ({invalidEvents.length} event{invalidEvents.length !== 1 ? 's' : ''} found but missing start/end times)
             </p>
           )}
@@ -206,7 +206,7 @@ export default function EventsComponent({ events: savedEvents, isLoading: _isLoa
         .map(([category, categoryEvents]) => (
           <Card
             key={category}
-            className={`bg-gradient-to-r ${categoryColors[category]}`}
+            className={`bg-gradient-to-r text-slate-900 ${categoryColors[category]}`}
             data-testid={`events-category-${category}`}
           >
             <CardHeader className="pb-2">
@@ -266,7 +266,7 @@ export default function EventsComponent({ events: savedEvents, isLoading: _isLoa
                                   {run.dateLabel}
                                 </span>
                                 {run.runThrough && (
-                                  <span className="text-gray-500">· runs through {run.runThrough}</span>
+                                  <span className="text-slate-600">· runs through {run.runThrough}</span>
                                 )}
                               </div>
                             );

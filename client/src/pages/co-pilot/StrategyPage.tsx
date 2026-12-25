@@ -9,8 +9,6 @@ import {
   MapPin,
   Navigation,
   Clock,
-  Sparkles,
-  Zap,
   AlertCircle,
   RefreshCw,
   ThumbsUp,
@@ -18,6 +16,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { useLocation as useLocationContext } from '@/contexts/location-context-clean';
+import { formatCoordinate, normalizeCoordinates } from '@shared/coordinates.js';
 import { useToast } from '@/hooks/useToast';
 import { FeedbackModal } from '@/components/FeedbackModal';
 // 2026-04-26 PHASE B: MapTab renamed to StrategyMap and moved into a strategy/
@@ -26,6 +25,7 @@ import { FeedbackModal } from '@/components/FeedbackModal';
 import StrategyMap, { type MapEvent } from '@/components/strategy/StrategyMap';
 import { PreviousStrategyCard } from '@/components/strategy/PreviousStrategyCard';
 import { StrategyText } from '@/components/strategy/StrategyText';
+import { hasStrategySourceTimes, validSourceTimestamp } from '@/lib/strategy-source-time';
 import { StrategySourceTime } from '@/components/strategy/StrategySourceTime';
 import { StrategyPreparationStatus } from '@/components/strategy/StrategyPreparationStatus';
 import { useActiveEventsQuery } from '@/hooks/useBriefingQueries';
@@ -42,6 +42,7 @@ import { logAction as logActionHelper, filterHighValueSpacedBlocks, type Filtera
 import type { SmartBlock } from '@/types/co-pilot';
 import { useAuth } from '@/contexts/auth-context';
 import { useRunSetup } from '@/contexts/run-setup-context';
+import { hasPreparedBriefing } from '@/lib/strategy-readiness';
 import { useVenueFeedback } from '@/hooks/useVenueFeedback';
 
 interface BriefingEvent extends FilterableEvent {
@@ -111,6 +112,11 @@ export default function StrategyPage() {
   const readyContextId = locationContext.contextReady ? locationContext.lastSnapshotId : null;
   const briefingHeld = !!briefingData?.generationError || !!briefingData?.isRetryExhausted || criticalError?.type === 'briefing_failed';
   const replacementFailed = !briefingHeld && (!!strategyError || strategyData?.status === 'error' || strategyData?.status === 'failed');
+  const savedAdvice = replacementFailed && !!lastSnapshotId && strategyData?.snapshotId === lastSnapshotId &&
+    strategyData.status === 'error' && strategyData.error === 'strategy_failed' && strategyData.failedStep === 'venues' &&
+    strategyData.briefingStatus === 'complete' && strategyData.strategyFresh === false &&
+    hasStrategySourceTimes(strategyData) && validSourceTimestamp(strategyData.generatedAt)
+    ? strategyData.savedStrategyForNow?.trim() : null;
   const refreshStrategy = async () => {
     if (!readyContextId) return;
     let snapshotId = readyContextId;
@@ -121,7 +127,7 @@ export default function StrategyPage() {
         return;
       }
       const canonical = await runSetup.reload();
-      if (!canonical || canonical.currentContextPending || !canonical.currentSnapshot?.ready || !canonical.currentSnapshot.briefingReady) return;
+      if (!canonical || canonical.currentContextPending || !hasPreparedBriefing(canonical.currentSnapshot)) return;
       snapshotId = canonical.currentSnapshot.snapshot_id;
     }
     // An explicit start accepts the verified saved settings in this same action.
@@ -240,9 +246,6 @@ export default function StrategyPage() {
   // Track how many blocks were filtered out
   const filteredOutCount = Math.max(0, currentBlocks.length - filteredBlocks.length);
 
-  // Local state for this page only
-  const [selectedBlocks, setSelectedBlocks] = useState<Set<number>>(new Set());
-
   // Feedback modal state
   const [feedbackModal, setFeedbackModal] = useState<{
     isOpen: boolean;
@@ -264,67 +267,29 @@ export default function StrategyPage() {
     setUndoError(null);
   }, [user?.userId, token, lastSnapshotId, blocksData?.rankingId]);
 
-  // Get GPS refresh from location context (with fallback for legacy pattern)
-  // CRITICAL: Match GlobalHeader pattern for consistent GPS access
-  const refreshGPS: undefined | (() => Promise<unknown>) =
-    locationContext?.refreshGPS ?? (locationContext as any)?.location?.refreshGPS;
   const isUpdating = locationContext?.isLoading || locationContext?.isUpdating || false;
   const waitingForBriefing = locationContext.locationError?.code === 'briefing_pending' &&
     !briefingData?.generationError && !briefingData?.isRetryExhausted && !runSetup.error;
-  const confirmingBriefing = !readyContextId && !!locationContext.lastSnapshotId &&
-    briefingData?.completedSnapshotId === locationContext.lastSnapshotId && runSetup.loading;
-  const preparingContext = (isUpdating && !locationContext.locationError) || waitingForBriefing || confirmingBriefing;
+  const completedForCurrentSource = !readyContextId && !!locationContext.lastSnapshotId &&
+    briefingData?.completedSnapshotId === locationContext.lastSnapshotId;
+  const confirmingBriefing = completedForCurrentSource && runSetup.loading;
+  const checkingSession = !coords && !runSetup.setup && !!runSetup.loading;
+  const preparingContext = checkingSession || (isUpdating && !locationContext.locationError) || waitingForBriefing || confirmingBriefing;
   const generatingStrategy = !!coords && !preparingContext && !locationContext.locationError &&
     !replacementFailed && !runSetup.error && (runSetup.starting || (!!runSetup.run && !immediateStrategy));
-  const strategyActionReady = !!readyContextId && runSetup.canContinue &&
-    !runSetup.error && !preparingContext && !generatingStrategy;
+  const strategyActionReady = !!coords && !!readyContextId && runSetup.canContinue &&
+    !briefingHeld && !runSetup.error && !preparingContext && !generatingStrategy;
   const canRetrySetupRead = !!runSetup.error && !runSetup.loading && !runSetup.saving &&
     !runSetup.saveUnconfirmed && !runSetup.unsavedEditors?.length;
   const needsSetupReview = !runSetup.canContinue && !canRetrySetupRead && !runSetup.loading && !runSetup.saving && !runSetup.starting;
-  const strategyActionDisabled = runSetup.starting || !readyContextId || !!runSetup.loading || !!runSetup.saving;
+  const strategyActionDisabled = !coords || preparingContext || briefingHeld || runSetup.starting || !readyContextId || !!runSetup.loading || !!runSetup.saving;
   const strategyActionLabel = runSetup.starting ? 'Starting Strategy…'
     : needsSetupReview ? 'Review preferences'
       : replacementFailed ? 'Retry Strategy'
         : previousStrategy || immediateStrategy ? 'Refresh Strategy' : 'Continue Strategy';
   const preparationPhase = preparingContext ? 'preparing'
     : generatingStrategy ? (runSetup.starting ? 'starting' : 'generating')
-      : strategyActionReady ? 'ready' : null;
-
-  // Wrapper for GPS button that ensures feedback even if refreshGPS is undefined
-  const handleEnableGPS = async () => {
-    console.log('🎯 [StrategyPage] ═══════════════════════════════════════════════');
-    console.log('🎯 [StrategyPage] Enable GPS button CLICKED');
-    console.log('🎯 [StrategyPage] locationContext exists:', !!locationContext);
-    console.log('🎯 [StrategyPage] refreshGPS exists:', !!refreshGPS);
-    console.log('🎯 [StrategyPage] refreshGPS type:', typeof refreshGPS);
-    console.log('🎯 [StrategyPage] coords:', coords);
-    console.log('🎯 [StrategyPage] isUpdating:', isUpdating);
-
-    if (!refreshGPS) {
-      console.error('🎯 [StrategyPage] ❌ refreshGPS is undefined - context issue');
-      console.error('🎯 [StrategyPage] Full locationContext:', locationContext);
-      toast({
-        title: 'Location Error',
-        description: 'Unable to access location services. Please refresh the page.',
-        variant: 'destructive'
-      });
-      return;
-    }
-    try {
-      console.log('🎯 [StrategyPage] Calling refreshGPS()...');
-      await refreshGPS();
-      console.log('🎯 [StrategyPage] refreshGPS() completed');
-    } catch (err) {
-      console.error('🎯 [StrategyPage] ❌ GPS refresh failed:', err);
-      toast({
-        title: 'Location Error',
-        description: 'Failed to get GPS location. Check browser permissions.',
-        variant: 'destructive'
-      });
-    }
-    console.log('🎯 [StrategyPage] ═══════════════════════════════════════════════');
-  };
-
+      : strategyActionReady && !immediateStrategy && !replacementFailed ? 'ready' : null;
   // Cycling loading messages for strategy generation
   const loadingMessages = useStrategyLoadingMessages({ pipelinePhase, timeRemainingText });
 
@@ -332,8 +297,6 @@ export default function StrategyPage() {
   const logAction = (action: string, blockId?: string, dwellMs?: number, fromRank?: number) => {
     logActionHelper(blocksData?.rankingId, action, blockId, dwellMs, fromRank);
   };
-
-  const metadata = blocksData?.metadata;
 
   // Log view action when blocks are loaded
   useEffect(() => {
@@ -389,204 +352,94 @@ export default function StrategyPage() {
     };
   }, [filteredBlocks, blocksData?.rankingId, lastSnapshotId, user?.userId, token]);
 
-  const _toggleBlockSelection = (blockIndex: number) => {
-    const block = blocks[blockIndex];
-    if (!block) return;
-
-    const blockId = block.placeId;
-    const isSelecting = !selectedBlocks.has(blockIndex);
-
-    setSelectedBlocks(prev => {
-      const next = new Set(prev);
-      if (next.has(blockIndex)) {
-        next.delete(blockIndex);
-      } else {
-        next.add(blockIndex);
-      }
-      return next;
-    });
-
-    logAction(
-      isSelecting ? 'block_selected' : 'block_deselected',
-      blockId,
-      undefined,
-      blockIndex + 1
-    );
-  };
-
-  const buildRoute = () => {
-    if (selectedBlocks.size === 0) {
-      toast({
-        title: 'No Blocks Selected',
-        description: 'Select at least one block to build your route.',
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    toast({
-      title: 'Route Building',
-      description: `Building optimized route with ${selectedBlocks.size} location${selectedBlocks.size > 1 ? 's' : ''}...`,
-    });
-
-    console.log('Building route with blocks:', Array.from(selectedBlocks));
-  };
-
-  const clearSelections = () => {
-    setSelectedBlocks(new Set());
-    toast({
-      title: 'Selections Cleared',
-      description: 'All block selections have been removed.',
-    });
-  };
-
   return (
-    <div className="max-w-7xl mx-auto px-4 pt-6 pb-6" data-testid="strategy-page">
+    <div className="mx-auto max-w-7xl px-3 py-4 sm:px-5" data-testid="strategy-page">
       {/* Greeting/Holiday Banner */}
       <GreetingBanner holiday={strategyData?.strategy?.holiday} />
 
-      {/* Selection Controls */}
-      {selectedBlocks.size > 0 && (
-        <Card className="mb-6 border-2 border-blue-500" data-testid="selection-controls">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-semibold text-gray-800">
-                  {selectedBlocks.size} block{selectedBlocks.size !== 1 ? 's' : ''} selected
-                </p>
-                <p className="text-sm text-gray-600">Ready to build your optimized route</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={clearSelections}
-                  data-testid="button-clear-selections"
-                >
-                  Clear All
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={buildRoute}
-                  className="bg-blue-600 hover:bg-blue-700"
-                  data-testid="button-build-route"
-                >
-                  <Navigation className="w-4 h-4 mr-2" />
-                  Build Route
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      {preparationPhase && <StrategyPreparationStatus phase={preparationPhase} progress={strategyProgress} messages={loadingMessages}
+        checkingSession={checkingSession} />}
 
-      {preparationPhase && <StrategyPreparationStatus phase={preparationPhase} progress={strategyProgress} messages={loadingMessages} />}
+      {completedForCurrentSource && waitingForBriefing && !runSetup.loading && !isUpdating &&
+        <Button variant="outline" className="mb-3 min-h-11" disabled={runSetup.saving || runSetup.starting}
+          onClick={() => void runSetup.reload()}>Check again</Button>}
 
-      {/* Strategy Section */}
-      <div className="mb-6 space-y-4">
-        <div className="sticky top-20 z-10 bg-gradient-to-b from-slate-50 to-white/95 backdrop-blur-sm py-3 -mx-4 px-4 flex items-center justify-between border-b border-gray-200">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-purple-600" />
-            <h2 className="text-lg font-semibold text-gray-800">Current Strategy</h2>
+      <section className="mb-5 space-y-3" aria-labelledby="strategy-heading">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <h1 id="strategy-heading" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <Navigation aria-hidden="true" className="size-5 text-blue-700 dark:text-blue-300" />
+            <span><span className="max-[359px]:sr-only">Current </span>Strategy</span>
+          </h1>
+          <div className="flex items-center gap-1">
+            <Button onClick={() => void refreshStrategy()} disabled={strategyActionDisabled} variant={immediateStrategy ? 'outline' : 'default'}
+              aria-label={strategyActionLabel} data-testid="button-start-strategy" data-ready={strategyActionReady}
+              className={`min-h-11 gap-2 rounded-xl px-3 ${immediateStrategy ? '' : 'bg-blue-700 text-white hover:bg-blue-800'}`}>
+              <RefreshCw aria-hidden="true" className={`size-4 ${runSetup.starting ? 'motion-safe:animate-spin' : ''}`} />
+              <span className="min-[420px]:hidden">{strategyActionLabel.replace(' Strategy', '')}</span>
+              <span className="hidden min-[420px]:inline">{strategyActionLabel}</span>
+            </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-purple-600 hover:text-purple-700 hover:bg-purple-100 h-8 px-3 text-sm"
-            onClick={() => setStrategyFeedbackOpen(true)}
-            data-testid="button-strategy-feedback-static"
-          >
-            <MessageSquare className="w-4 h-4 mr-1" />
-            Give Feedback
-          </Button>
         </div>
+        {runSetup.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <span>{runSetup.error}</span>
+          {!readyContextId && canRetrySetupRead && <Button variant="outline" className="min-h-11 text-foreground" onClick={() => void runSetup.reload()}>Retry setup</Button>}
+        </div>}
+        {readyContextId && needsSetupReview && <p className="text-sm text-muted-foreground">{runSetup.saveUnconfirmed
+          ? 'Confirm your last save before starting.' : runSetup.unsavedEditors?.length
+            ? 'Save or review your unsaved changes before starting.' : 'Complete the required settings to start.'}</p>}
+        {!preparingContext && !briefingHeld && !runSetup.error && locationContext.locationError?.code.startsWith('briefing_') &&
+          <p role="status" className="text-sm text-muted-foreground">{locationContext.locationError.message}</p>}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={() => void refreshStrategy()} disabled={strategyActionDisabled}
-            aria-label={strategyActionLabel} data-testid="button-start-strategy" data-ready={strategyActionReady}
-            className={strategyActionReady ? 'shadow-md ring-2 ring-primary/25 ring-offset-2 ring-offset-background' : undefined}>
-            <RefreshCw aria-hidden="true" className={`mr-2 h-4 w-4 ${runSetup.starting ? 'motion-safe:animate-spin' : ''}`} />
-            {strategyActionLabel}
-            {strategyActionReady && <span aria-hidden="true" className="ml-3 flex items-center gap-1.5 text-xs">
-              <span className="h-2 w-2 rounded-full bg-current motion-safe:animate-pulse" />Ready
-            </span>}
-          </Button>
-          {!readyContextId && !preparingContext && <p className="text-sm text-muted-foreground">{briefingHeld
-            ? 'Strategy will be available when the complete Briefing is confirmed.'
-            : locationContext.locationError?.message || 'Refresh location to prepare your Strategy.'}</p>}
-          {readyContextId && needsSetupReview && <p className="text-sm text-muted-foreground">{runSetup.saveUnconfirmed
-            ? 'Confirm your last save before starting.' : runSetup.unsavedEditors?.length
-              ? 'Save or review your unsaved changes before starting.' : 'Complete the required settings to start.'}</p>}
-          {readyContextId && (runSetup.loading || runSetup.saving) && <p className="text-sm text-muted-foreground">Confirming your saved preferences…</p>}
-        </div>
-        {runSetup.error && <p role="alert" className="text-sm text-destructive">{runSetup.error}</p>}
-
-        {/* Strategy Cards */}
-        {!coords && !preparingContext ? (
-          <Card className="bg-gradient-to-br from-gray-50 via-gray-100 to-gray-50 border-gray-300 shadow-md" data-testid="strategy-needs-gps">
-            <CardContent className="p-5">
-              <div className="flex items-center gap-3">
-                <MapPin className="w-5 h-5 text-gray-400 flex-shrink-0" />
-                <div>
-                  <p className="text-sm font-semibold text-gray-700 mb-1">GPS Required for Strategy</p>
-                  <p className="text-xs text-gray-600">Enable location to receive AI-powered strategic analysis</p>
-                </div>
+        {immediateStrategy ? (
+          <Card className="overflow-hidden rounded-2xl border-blue-200 bg-card shadow-sm dark:border-blue-900" data-testid="immediate-strategy-card">
+            <CardContent className="space-y-3 p-4 sm:p-5">
+              <div className="-my-2 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-blue-800 dark:text-blue-300">
+                  {contextChanged || isUpdating ? 'Last saved Strategy' : 'Where to go now'}
+                </h2>
+                <Button variant="ghost" size="icon" className="size-11 rounded-full text-blue-700 dark:text-blue-300"
+                  onClick={() => setStrategyFeedbackOpen(true)} aria-label="Give feedback on Strategy" title="Give feedback"
+                  data-testid="button-strategy-feedback-static">
+                  <MessageSquare aria-hidden="true" className="size-4" />
+                </Button>
               </div>
-            </CardContent>
-          </Card>
-        ) : immediateStrategy ? (
-          <Card className="bg-gradient-to-br from-orange-50 via-yellow-50 to-orange-50 border-orange-300 shadow-md" data-testid="immediate-strategy-card">
-            <CardContent className="p-5">
-              <div className="flex items-start gap-3">
-                <div className="p-2 rounded-lg bg-orange-100">
-                  <Zap className="w-5 h-5 text-orange-600 flex-shrink-0" />
-                </div>
-                <div className="flex-1">
-                  <p className="text-sm font-semibold text-orange-900 mb-2">🎯 Where to Go NOW</p>
-                  <StrategySourceTime updatedAt={strategyData?.strategyUpdatedAt} snapshotCreatedAt={strategyData?.snapshotCreatedAt} timezone={_snapshotData?.timezone ?? locationContext.timeZone} />
-                  <StrategyText
-                    text={immediateStrategy}
-                    className="text-sm text-gray-800 leading-relaxed"
-                  />
-                </div>
-              </div>
+              <StrategyText text={immediateStrategy} className="leading-relaxed text-foreground" />
+              <StrategySourceTime updatedAt={strategyData?.strategyUpdatedAt} snapshotCreatedAt={strategyData?.snapshotCreatedAt}
+                timezone={_snapshotData?.timezone ?? (contextChanged ? null : locationContext.timeZone)} />
             </CardContent>
           </Card>
         ) : briefingHeld ? (
           <Card data-testid="strategy-briefing-held-card">
-            <CardContent className="p-5 text-sm">
+            <CardContent className="p-4 text-sm">
               <p className="font-semibold">Strategy is waiting for Briefing</p>
               <p className="mt-1 text-muted-foreground">{briefingData?.generationError || strategyError || 'Briefing completion has not been confirmed.'}</p>
-              <p className="mt-2 text-muted-foreground">You can review the collected data, change preferences or use Coach.</p>
+            </CardContent>
+          </Card>
+        ) : savedAdvice ? (
+          <Card className="rounded-2xl border-amber-300 bg-card shadow-sm dark:border-amber-800" data-testid="strategy-saved-advice">
+            <CardContent className="space-y-3 p-4 sm:p-5">
+              <h2 className="text-sm font-semibold">Last saved Strategy</h2>
+              <StrategyText text={savedAdvice} className="leading-relaxed text-foreground" />
+              <StrategySourceTime updatedAt={strategyData?.generatedAt} snapshotCreatedAt={strategyData?.snapshotCreatedAt}
+                timezone={_snapshotData?.timezone ?? (contextChanged ? null : locationContext.timeZone)} />
+              <p role="status" className="border-t pt-3 text-sm text-amber-900 dark:text-amber-200">Venue recommendations are unavailable. Try again later.</p>
             </CardContent>
           </Card>
         ) : replacementFailed ? (
-          <Card className="bg-gradient-to-br from-red-50 via-pink-50 to-red-50 border-red-300 shadow-md" data-testid="strategy-failed-card">
-            <CardContent className="p-5">
-              <div className="flex items-start gap-3">
-                <div className="p-2 rounded-lg bg-red-100">
-                  <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
-                </div>
-                <div className="flex-1">
-                  <p className="text-sm font-semibold text-red-900 mb-1">❌ Strategy Generation Failed</p>
-                  <p className="text-xs text-red-700">{strategyError || "We couldn't generate a strategy this time. Please try again."}</p>
-                </div>
+          <Card className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" data-testid="strategy-failed-card">
+            <CardContent className="flex items-start gap-3 p-4 text-sm">
+              <AlertCircle className="size-5 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">Strategy couldn’t finish</p>
+                <p>{strategyError || 'Try again when ready.'}</p>
               </div>
             </CardContent>
           </Card>
-        ) : !runSetup.run && !preparingContext && !runSetup.starting ? (
-          <Card data-testid="strategy-ready-card">
-            <CardContent className="p-5 text-sm text-muted-foreground">{strategyActionReady
-              ? 'Your Briefing and driver settings are ready for Strategy.'
-              : needsSetupReview ? 'Select Review preferences to resolve your saved setup.'
-                : runSetup.loading || runSetup.saving ? 'Confirming your saved setup.'
-                : 'Use Refresh location to prepare your Strategy.'}</CardContent>
-          </Card>
         ) : null}
-        {!immediateStrategy && previousStrategy && (
+        {!immediateStrategy && !savedAdvice && previousStrategy && (
           <PreviousStrategyCard strategy={previousStrategy} waiting={!!runSetup.run && !replacementFailed} />
         )}
-      </div>
+      </section>
 
       {previousBlocksData && previousBlocksData.blocks.length > 0 && (
         <Card className="mb-6" data-testid="previous-strategy-venues">
@@ -623,64 +476,20 @@ export default function StrategyPage() {
               }}>Undo</Button>
             </div>
           ))}
-          {confirmedBlocks?.length === 0 && <p className="text-sm text-gray-600">No alternative is available in this strategy. Undo a removal to bring a venue back.</p>}
+          {confirmedBlocks?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-300">No alternative is available in this strategy. Undo a removal to bring a venue back.</p>}
         </div>
       )}
       {filteredBlocks.length > 0 && (
         <div className="mb-6" id="blocks-section">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Sparkles className="w-5 h-5 text-purple-600" />
-              <h2 className="text-lg font-semibold text-gray-800">High-Value Venues</h2>
-              <Badge className="bg-purple-100 text-purple-700 border-0">Smart Blocks</Badge>
-              <span className="text-sm text-gray-500">
-                {filteredBlocks.length} location{filteredBlocks.length !== 1 ? 's' : ''}
-              </span>
-              {filteredOutCount > 0 && (
-                <Badge
-                  variant="outline"
-                  className="text-xs border-emerald-300 text-emerald-600 bg-emerald-50 gap-1"
-                  data-testid="filter-badge"
-                >
-                  <Zap className="w-3 h-3" />
-                  Grades A &amp; B
-                </Badge>
-              )}
-              {metadata?.validation?.status && (
-                <Badge
-                  variant="outline"
-                  className={`text-xs ${
-                    metadata.validation.status === 'ok'
-                      ? 'border-green-500 text-green-700 bg-green-50'
-                      : 'border-yellow-500 text-yellow-700 bg-yellow-50'
-                  }`}
-                  data-testid="validation-badge"
-                >
-                  {metadata.validation.status === 'ok' ? '✓ Validated' : '⚠ Validation Issues'}
-                </Badge>
-              )}
-              {typeof metadata?.processingTimeMs === 'number' && metadata.processingTimeMs > 0 && (
-                <span className="text-xs text-gray-400">
-                  {(metadata.processingTimeMs / 1000).toFixed(1)}s
-                </span>
-              )}
-            </div>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-semibold">High-Value Venues</h2>
+            <span className="text-sm text-muted-foreground">{filteredBlocks.length} location{filteredBlocks.length === 1 ? '' : 's'}</span>
+            {filteredOutCount > 0 && !confirmedBlocks && (
+              <Badge variant="outline" data-testid="filter-badge" className="text-emerald-800 dark:text-emerald-300">Grades A &amp; B</Badge>
+            )}
           </div>
-
-          {/* Filter Info Banner */}
-          {filteredOutCount > 0 && (
-            <div className="mb-4 p-3 bg-gradient-to-r from-emerald-50 to-green-50 border border-emerald-200 rounded-lg">
-              <div className="flex items-center gap-2 text-sm text-emerald-700">
-                <Zap className="w-4 h-4 text-emerald-500" />
-                <span>
-                  <strong className="text-emerald-800">NOW Strategy:</strong> Top {filteredBlocks.length} Grade A/B venue{filteredBlocks.length !== 1 ? 's' : ''}
-                  {' '}(one-mile spacing preferred).
-                  <span className="text-emerald-500 ml-1">
-                    {filteredOutCount} other venue{filteredOutCount !== 1 ? 's' : ''} outside this shortlist.
-                  </span>
-                </span>
-              </div>
-            </div>
+          {blocksData?.metadata?.validation?.status && blocksData.metadata.validation.status !== 'ok' && (
+            <p role="status" className="mb-3 text-sm text-amber-800 dark:text-amber-300">Check venue details before heading out.</p>
           )}
 
           {/* Bars Data Grid */}
@@ -689,6 +498,9 @@ export default function StrategyPage() {
           {/* Blocks List */}
           <div className="space-y-4 mt-4" data-testid="blocks-list">
             {filteredBlocks.map((block, index) => {
+              const staging = normalizeCoordinates(block.stagingArea?.lat, block.stagingArea?.lng);
+              const venue = normalizeCoordinates(block.coordinates?.lat, block.coordinates?.lng);
+              const destination = venue && `${formatCoordinate(venue.lat)},${formatCoordinate(venue.lng)}`;
               let cardGradient = 'bg-white border-gray-200';
               if (index <= 1) {
                 cardGradient = 'bg-gradient-to-br from-red-50 via-orange-50 to-amber-50 border-orange-300';
@@ -703,7 +515,7 @@ export default function StrategyPage() {
               return (
                 <Card
                   key={block.placeId || `${block.name}-${block.coordinates.lat}-${block.coordinates.lng}`}
-                  className={`border-2 shadow-md hover:shadow-xl transition-all ${cardGradient}`}
+                  className={`border-2 text-slate-900 shadow-md hover:shadow-xl transition-all ${cardGradient}`}
                   data-testid={`block-${index}`}
                   data-block-index={index}
                   data-place-id={block.placeId}
@@ -729,7 +541,7 @@ export default function StrategyPage() {
                             )}
                           </div>
                           {block.address && (
-                            <p className="text-sm text-gray-500 mt-0.5">{block.address}</p>
+                            <p className="text-sm text-slate-600 mt-0.5">{block.address}</p>
                           )}
                         </div>
                       </div>
@@ -750,7 +562,7 @@ export default function StrategyPage() {
                               <div className="flex flex-col items-center">
                                 <div className="text-2xl mb-1">🔥</div>
                                 <div className="text-xs sm:text-sm font-bold text-orange-600">HIGH VALUE</div>
-                                <div className="text-xs text-gray-500">Top ranked</div>
+                                <div className="text-xs text-slate-600">Top ranked</div>
                               </div>
                             );
                           } else if (index <= 3) {
@@ -758,7 +570,7 @@ export default function StrategyPage() {
                               <div className="flex flex-col items-center">
                                 <div className="text-2xl mb-1">⭐</div>
                                 <div className="text-xs sm:text-sm font-bold text-yellow-600">GOOD OPPORTUNITY</div>
-                                <div className="text-xs text-gray-500">Recommended</div>
+                                <div className="text-xs text-slate-600">Recommended</div>
                               </div>
                             );
                           } else if (isNearby) {
@@ -766,7 +578,7 @@ export default function StrategyPage() {
                               <div className="flex flex-col items-center">
                                 <div className="text-2xl mb-1">📍</div>
                                 <div className="text-xs sm:text-sm font-bold text-blue-600">NEARBY OPTION</div>
-                                <div className="text-xs text-gray-500">Close proximity</div>
+                                <div className="text-xs text-slate-600">Close proximity</div>
                               </div>
                             );
                           } else {
@@ -774,7 +586,7 @@ export default function StrategyPage() {
                               <div className="flex flex-col items-center">
                                 <div className="text-2xl mb-1">💡</div>
                                 <div className="text-xs sm:text-sm font-bold text-purple-600">STRATEGIC</div>
-                                <div className="text-xs text-gray-500">Consider timing</div>
+                                <div className="text-xs text-slate-600">Consider timing</div>
                               </div>
                             );
                           }
@@ -785,10 +597,10 @@ export default function StrategyPage() {
                           {typeof block.estimatedDistanceMiles === 'number' && Number.isFinite(block.estimatedDistanceMiles) && block.estimatedDistanceMiles >= 0
                             ? `${block.estimatedDistanceMiles.toFixed(1)} mi` : 'Distance unavailable'}
                           {block.distanceSource === "haversine_fallback" && (
-                            <span className="ml-2 text-xs uppercase tracking-wide text-gray-400">est.</span>
+                            <span className="ml-2 text-xs uppercase tracking-wide text-slate-600">est.</span>
                           )}
                         </div>
-                        <div className="text-xs text-gray-500">
+                        <div className="text-xs text-slate-600">
                           {typeof block.driveTimeMinutes === 'number' && Number.isFinite(block.driveTimeMinutes) && block.driveTimeMinutes >= 0
                             ? `est drive time ${Math.round(block.driveTimeMinutes)} min` : 'Drive time unavailable'}
                         </div>
@@ -797,7 +609,7 @@ export default function StrategyPage() {
                         <div className="text-2xl font-bold text-purple-600">
                           {typeof block.surge === 'number' && Number.isFinite(block.surge) && block.surge > 0 ? `${block.surge}x` : 'Surge unavailable'}
                         </div>
-                        <div className="text-xs text-gray-500">Surge</div>
+                        <div className="text-xs text-slate-600">Surge</div>
                       </div>
                     </div>
 
@@ -818,7 +630,7 @@ export default function StrategyPage() {
                       <Badge variant="outline" className="text-xs border-purple-300 text-purple-700">
                         🤖 AI Generated
                       </Badge>
-                      <span className="text-xs text-gray-500">Live recommendation</span>
+                      <span className="text-xs text-slate-600">Live recommendation</span>
                     </div>
 
                     {/* Business Hours */}
@@ -859,15 +671,13 @@ export default function StrategyPage() {
                               </Badge>
                             )}
                           </div>
-                          {block.stagingArea.lat && block.stagingArea.lng && (
+                          {staging && (
                             <Button
                               size="sm"
                               variant="outline"
-                              className="border-blue-400 text-blue-600 hover:bg-blue-50"
+                              className="border-blue-400 bg-white text-blue-700 hover:bg-blue-50 hover:text-blue-800"
                               onClick={() => {
-                                const stagingArea = block.stagingArea;
-                                if (!stagingArea) return;
-                                const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${stagingArea.lat},${stagingArea.lng}`;
+                                const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${formatCoordinate(staging.lat)},${formatCoordinate(staging.lng)}`;
                                 window.open(mapsUrl, '_blank');
                               }}
                               data-testid="button-navigate-staging"
@@ -886,12 +696,12 @@ export default function StrategyPage() {
                           )}
                           {block.stagingArea.walkTime && (
                             <div className="flex items-center gap-1 mt-2">
-                              <Clock className="w-3 h-3 text-gray-500" />
+                              <Clock className="w-3 h-3 text-slate-600" />
                               <p className="text-xs text-gray-600">{block.stagingArea.walkTime}</p>
                             </div>
                           )}
                           {block.stagingArea.parkingTip && (
-                            <p className="text-xs text-gray-500 italic">{block.stagingArea.parkingTip}</p>
+                            <p className="text-xs text-slate-600 italic">{block.stagingArea.parkingTip}</p>
                           )}
                         </div>
                       </div>
@@ -923,7 +733,7 @@ export default function StrategyPage() {
 
                             return (
                               <li key={tipIndex} className="text-sm text-gray-600 flex items-start gap-2">
-                                <span className="text-gray-400 mt-0.5">•</span>
+                                <span className="text-slate-600 mt-0.5">•</span>
                                 <span>
                                   {label && <span className="font-semibold text-gray-900">{label} </span>}
                                   {formattedTip}
@@ -968,10 +778,11 @@ export default function StrategyPage() {
                         <Button
                           size="sm"
                           className="bg-blue-600 hover:bg-blue-700 text-white"
+                          disabled={!destination}
                           onClick={() => {
                             const blockId = block.placeId;
                             logAction('navigate_google_maps', blockId, undefined, index + 1);
-                            window.open(`https://www.google.com/maps/dir/?api=1&destination=${block.coordinates.lat},${block.coordinates.lng}`, '_blank');
+                            window.open(`https://www.google.com/maps/dir/?api=1&destination=${destination}`, '_blank');
                           }}
                           data-testid={`button-navigate-maps-${index}`}
                         >
@@ -982,10 +793,11 @@ export default function StrategyPage() {
                           size="sm"
                           variant="outline"
                           className="border-gray-300"
+                          disabled={!destination}
                           onClick={() => {
                             const blockId = block.placeId;
                             logAction('navigate_apple_maps', blockId, undefined, index + 1);
-                            window.open(`https://maps.apple.com/?daddr=${block.coordinates.lat},${block.coordinates.lng}`, '_blank');
+                            window.open(`https://maps.apple.com/?daddr=${destination}`, '_blank');
                           }}
                           data-testid={`button-navigate-apple-${index}`}
                         >
@@ -1002,79 +814,18 @@ export default function StrategyPage() {
         </div>
       )}
 
-      {/* Loading State */}
-      {isBlocksLoading && blocks.length === 0 && (
-        <div className="space-y-4" data-testid="loading-state">
-          <Card className="p-8 border-blue-100 bg-blue-50/50">
-            <div className="flex items-center gap-3 mb-4">
-              <RefreshCw className="w-6 h-6 text-blue-600 animate-spin flex-shrink-0" />
-              <div className="flex-1">
-                <p className="text-gray-800 font-semibold">
-                  {pipelinePhase === 'starting' && 'Starting...'}
-                  {pipelinePhase === 'resolving' && 'Examining location...'}
-                  {pipelinePhase === 'analyzing' && 'Analyzing area...'}
-                  {pipelinePhase === 'immediate' && 'Building strategy...'}
-                  {pipelinePhase === 'venues' && 'AI finding venues...'}
-                  {pipelinePhase === 'routing' && 'Calculating routes...'}
-                  {pipelinePhase === 'places' && 'Fetching venue details...'}
-                  {pipelinePhase === 'verifying' && 'Verifying events...'}
-                  {pipelinePhase === 'enriching' && 'Enriching venue data...'}
-                  {pipelinePhase === 'complete' && 'Loading venues and map...'}
-                </p>
-                <div className="w-full bg-blue-200 rounded-full h-3 overflow-hidden mt-3">
-                  <div
-                    className="h-full bg-gradient-to-r from-blue-600 via-purple-600 to-blue-600 rounded-full transition-all duration-500 ease-out"
-                    style={{ width: `${enrichmentProgress}%` }}
-                  />
-                </div>
-                {timeRemainingText && pipelinePhase !== 'complete' && (
-                  <p className="text-xs text-gray-500 text-center mt-2">{timeRemainingText} remaining</p>
-                )}
-              </div>
-            </div>
-          </Card>
-          {/* Skeleton Cards */}
-          {[...Array(3)].map((_, i) => (
-            <Card key={i} className="p-4 animate-pulse">
-              <div className="h-6 bg-gray-200 rounded w-3/4 mb-3"></div>
-              <div className="h-4 bg-gray-100 rounded w-1/2 mb-4"></div>
-              <div className="grid grid-cols-3 gap-4 mb-3">
-                <div className="h-12 bg-gray-200 rounded"></div>
-                <div className="h-12 bg-gray-200 rounded"></div>
-                <div className="h-12 bg-gray-200 rounded"></div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
       {/* Error State */}
       {blocksError && !isBlocksLoading && (
         <Card className="p-8 border-red-200" data-testid="error-state">
           <div className="flex flex-col items-center justify-center text-center">
             <AlertCircle className="w-8 h-8 text-red-600 mb-4" />
-            <p className="text-gray-800 font-semibold mb-2">Failed to Load Blocks</p>
-            <p className="text-gray-600 text-sm mb-4">
+            <p className="text-foreground font-semibold mb-2">Failed to Load Blocks</p>
+            <p className="text-slate-600 dark:text-slate-300 text-sm mb-4">
               {blocksError instanceof Error ? blocksError.message : 'Unable to connect to AI engine'}
             </p>
             <Button onClick={() => refetchBlocks()} variant="outline">
               <RefreshCw className="w-4 h-4 mr-2" />
               Try Again
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      {/* No GPS State */}
-      {!coords && !isBlocksLoading && (
-        <Card className="p-8" data-testid="no-gps-state">
-          <div className="flex flex-col items-center justify-center text-center">
-            <MapPin className="w-8 h-8 text-gray-400 mb-4" />
-            <p className="text-gray-800 font-semibold mb-2">GPS Location Required</p>
-            <p className="text-gray-600 text-sm mb-4">Enable location services to receive personalized recommendations</p>
-            <Button onClick={handleEnableGPS} disabled={isUpdating}>
-              <RefreshCw className={`w-4 h-4 mr-2 ${isUpdating ? 'animate-spin' : ''}`} />
-              Enable GPS
             </Button>
           </div>
         </Card>

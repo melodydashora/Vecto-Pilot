@@ -4,6 +4,8 @@
    get emitted as arbitrary-property CSS rules. The @source globs below restore
    the intended scan scope: client + shared only. */
 @import "tailwindcss" source(none);
+/* Keep the built-in dark utilities and the palette on the same switch. */
+@custom-variant dark (&:where(.dark, .dark *));
 @source "../index.html";
 @source "./**/*.{ts,tsx,js,jsx}";
 @source "../../shared/**/*.{ts,tsx,js,jsx}";
@@ -184,16 +186,16 @@
 .vecto-header-stack .vh-row.vh-brand { order: 1; }
 .vecto-header-stack .vh-row.vh-location { order: 2; }
 
-/* Main content flows normally beneath static header */
+/* The composer and scrollable pages share the same bottom tab clearance. */
+:root { --copilot-tabs-height: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }
 .main-content-with-header {
-  padding-top: 0;
+  min-height: 0;
+  padding-bottom: var(--copilot-tabs-height);
 }
 
-/* Fix for React Router main content */
 main {
   min-height: calc(100vh - 80px);
 }
-
 /* Footer nav */
 .bottom-navigation {
   position: static;

@@ -54,21 +54,21 @@ const VERDICT_CONFIG: Record<Verdict, {
   accept: {
     icon: '🤑',
     title: 'ACCEPT',
-    color: 'text-emerald-600',
+    color: 'text-emerald-700',
     bgColor: 'bg-emerald-50',
     borderColor: 'border-emerald-200',
   },
   borderline: {
     icon: '🤔',
     title: 'BORDERLINE',
-    color: 'text-amber-500',
+    color: 'text-amber-700',
     bgColor: 'bg-amber-50',
     borderColor: 'border-amber-200',
   },
   decline: {
     icon: '🛑',
     title: 'DECLINE',
-    color: 'text-rose-600',
+    color: 'text-rose-700',
     bgColor: 'bg-rose-50',
     borderColor: 'border-rose-200',
   },
@@ -158,7 +158,7 @@ export function DeadheadCalculator() {
           <div className="p-6 space-y-6">
             {/* Trip Duration Slider */}
             <div>
-              <label className="flex items-center gap-2 text-xs font-bold text-gray-500 uppercase mb-3">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-3">
                 <Clock className="w-4 h-4" />
                 Trip Duration
               </label>
@@ -171,15 +171,15 @@ export function DeadheadCalculator() {
                 className="mb-2"
               />
               <div className="flex justify-between text-sm">
-                <span className="text-gray-400">15m</span>
-                <span className="font-bold text-gray-900 text-lg">{tripTime} mins</span>
-                <span className="text-gray-400">3h</span>
+                <span className="text-slate-600 dark:text-slate-300">15m</span>
+                <span className="font-bold text-foreground text-lg">{tripTime} mins</span>
+                <span className="text-slate-600 dark:text-slate-300">3h</span>
               </div>
             </div>
 
             {/* Destination Type */}
             <div>
-              <label className="flex items-center gap-2 text-xs font-bold text-gray-500 uppercase mb-3">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-3">
                 <MapPin className="w-4 h-4" />
                 Destination Type
               </label>
@@ -199,7 +199,7 @@ export function DeadheadCalculator() {
 
             {/* Surge Level */}
             <div>
-              <label className="flex items-center gap-2 text-xs font-bold text-gray-500 uppercase mb-3">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 uppercase mb-3">
                 <TrendingUp className="w-4 h-4" />
                 Current Surge / Bonus?
               </label>
@@ -219,7 +219,7 @@ export function DeadheadCalculator() {
 
             <Button
               onClick={handleCalculate}
-              className="w-full bg-gray-900 hover:bg-gray-800 text-white font-bold py-4 shadow-lg"
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 shadow-lg"
             >
               Analyze Trip
             </Button>
@@ -228,7 +228,7 @@ export function DeadheadCalculator() {
           {/* Result Panel */}
           <div className="p-6 bg-gray-50 flex items-center justify-center min-h-[300px]">
             {!result ? (
-              <div className="text-center text-gray-400">
+              <div className="text-center text-slate-600">
                 <span className="text-4xl block mb-2">👇</span>
                 <p>Enter details &amp; click Analyze</p>
               </div>
@@ -245,18 +245,18 @@ export function DeadheadCalculator() {
                 {/* Stats */}
                 <div className="space-y-3 bg-white/50 p-4 rounded-lg">
                   <div className="flex justify-between text-sm border-b border-gray-200/50 pb-2">
-                    <span className="text-gray-500 flex items-center gap-1">
+                    <span className="text-slate-600 flex items-center gap-1">
                       <DollarSign className="w-4 h-4" />
                       Estimated Earnings
                     </span>
-                    <span className="font-bold text-emerald-600">${result.earnings.toFixed(2)}</span>
+                    <span className="font-bold text-emerald-700">${result.earnings.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-sm border-b border-gray-200/50 pb-2">
-                    <span className="text-gray-500 flex items-center gap-1">
+                    <span className="text-slate-600 flex items-center gap-1">
                       <AlertCircle className="w-4 h-4" />
                       Unpaid Return (Deadhead)
                     </span>
-                    <span className="font-bold text-rose-600">{Math.round(result.deadheadTime)} mins</span>
+                    <span className="font-bold text-rose-700">{Math.round(result.deadheadTime)} mins</span>
                   </div>
                   <div className="flex justify-between text-sm pt-1">
                     <span className="text-gray-700 font-bold">Effective Hourly Rate</span>

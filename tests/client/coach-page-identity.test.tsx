@@ -7,8 +7,9 @@ import { render, screen, cleanup } from '@testing-library/react';
 
 const received: Array<Record<string, unknown>> = [];
 const receivedStatus: Array<Record<string, unknown>> = [];
+let run: { snapshotId: string; sourceSnapshotId: string; sessionId: string } | null = null;
 const finishSave = jest.fn(async () => true);
-jest.unstable_mockModule('@/contexts/run-setup-context', () => ({ useRunSetup: () => ({ finishSave }) }));
+jest.unstable_mockModule('@/contexts/run-setup-context', () => ({ useRunSetup: () => ({ finishSave, run }) }));
 jest.unstable_mockModule('@/components/coach/CoachContextStatus', () => ({
   CoachContextStatus: (props: Record<string, unknown>) => { receivedStatus.push(props); return null; },
   CoachSnapshotStatus: () => null,
@@ -16,7 +17,7 @@ jest.unstable_mockModule('@/components/coach/CoachContextStatus', () => ({
 const refreshCoach = jest.fn();
 let coachObservation: { snapshot_id: string } | null = null;
 jest.unstable_mockModule('@/hooks/coach/useCoachSnapshot', () => ({
-  useCoachSnapshot: () => ({ snapshot: coachObservation, refresh: refreshCoach }),
+  useCoachSnapshot: () => ({ snapshot: coachObservation, refreshForReply: refreshCoach }),
 }));
 let authValue: { user: { userId: string; email: string } | null; sessionId?: string } = { user: null };
 let coPilotValue: Record<string, unknown>;
@@ -34,6 +35,7 @@ describe('CoachPage identity', () => {
   beforeEach(() => {
     received.length = 0;
     receivedStatus.length = 0;
+    run = null;
     finishSave.mockClear();
     refreshCoach.mockClear();
     coachObservation = null;
@@ -71,7 +73,7 @@ describe('CoachPage identity', () => {
     coPilotValue = { ...coPilotValue, lastSnapshotId: null };
     coachObservation = { snapshot_id: 'coach-only' };
     render(<CoachPage />);
-    expect(received.at(-1)).toMatchObject({ snapshotId: undefined, coachSnapshotId: 'coach-only', strategyReady: false });
+    expect(received.at(-1)).toMatchObject({ snapshotId: undefined, sessionId: 'session-1', coachSnapshotId: 'coach-only', strategyReady: false });
     expect(receivedStatus.at(-1)).toMatchObject({ snapshotId: undefined, coachSnapshotId: 'coach-only' });
   });
 
@@ -139,6 +141,28 @@ describe('CoachPage identity', () => {
     rerender(<CoachPage />);
     expect(receivedStatus.at(-1)?.snapshotId).toBe('new-session-context');
     expect(received.at(-1)?.snapshotId).toBe('new-session-context');
+  });
+
+  it('keeps the original thread only for the same signed-in source and its admitted clone', () => {
+    coPilotValue = { ...coPilotValue, lastSnapshotId: null, contextSnapshotId: 'source' };
+    const { rerender } = render(<CoachPage />);
+    expect(received.at(-1)?.threadSnapshotId).toBe('source');
+    run = { snapshotId: 'clone', sourceSnapshotId: 'source', sessionId: 'session-1' };
+    coPilotValue = { ...coPilotValue, lastSnapshotId: 'clone' };
+    rerender(<CoachPage />);
+    expect(received.at(-1)).toMatchObject({ threadSnapshotId: 'source', snapshotId: 'clone' });
+    run = { ...run, sessionId: 'other-session' };
+    rerender(<CoachPage />);
+    expect(received.at(-1)?.threadSnapshotId).toBe('clone');
+  });
+
+  it('keeps a verified admission on the original thread while its saved location restores', () => {
+    run = { snapshotId: 'snap-1', sourceSnapshotId: 'source', sessionId: 'session-1' };
+    const { rerender } = render(<CoachPage />);
+    expect(received.at(-1)).toMatchObject({ threadSnapshotId: 'source', snapshotId: 'snap-1' });
+    coPilotValue = { ...coPilotValue, contextSnapshotId: 'source' };
+    rerender(<CoachPage />);
+    expect(received.at(-1)).toMatchObject({ threadSnapshotId: 'source', snapshotId: 'snap-1' });
   });
 
   it('unmounts both surfaces on logout and does not carry context into another account', () => {

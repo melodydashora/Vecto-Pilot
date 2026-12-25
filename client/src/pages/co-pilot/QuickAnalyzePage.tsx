@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { handleRequestAuthFailure } from '@/lib/session-auth';
 import { readSpokenOfferResult, type SpokenOfferResult } from '@/lib/offer-capture';
 import { freshPosition } from '@/lib/location/fresh-position';
+import { formatCoordinate } from '@shared/coordinates.js';
 
 export default function QuickAnalyzePage() {
   const { user, token } = useAuth();
@@ -70,8 +71,8 @@ function ScreenshotCapture({ authToken }: { authToken: string }) {
       if (abort.signal.aborted) return;
       const body = new FormData();
       body.append('image', file);
-      body.append('latitude', fix.lat.toFixed(6));
-      body.append('longitude', fix.lng.toFixed(6));
+      body.append('latitude', formatCoordinate(fix.lat));
+      body.append('longitude', formatCoordinate(fix.lng));
       body.append('source', 'vecto_browser');
       const response = await fetch(API_ROUTES.OFFER_ANALYZER.ANALYZE, { method: 'POST', headers: { 'X-Shortcut-Token': token }, body, signal: abort.signal });
       if (!response.ok) throw new Error('Offer Analyzer is unavailable. Decide manually when safe.');

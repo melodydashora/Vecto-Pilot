@@ -31,7 +31,17 @@ export interface DonePayloadMeta {
   response_text?: string;
 }
 
-export type CoachSnapshotRefreshHandler = () => string | null | void | Promise<string | null | void>;
+export type CoachRefreshFailure = { reason: string; hasPrevious: boolean };
+type CoachRefreshResult = string | CoachRefreshFailure | null | void;
+export type CoachSnapshotRefreshHandler = () => CoachRefreshResult | Promise<CoachRefreshResult>;
+
+/** A failed capture cannot turn a historical observation into a current one. */
+export function coachRefreshNotice(failure: CoachRefreshFailure | null) {
+  const reason = failure?.reason || 'Check location access and retry in Coach.';
+  return failure?.hasPrevious
+    ? `Still showing your last known location. ${reason}`
+    : `Coach location could not be refreshed. ${reason}`;
+}
 
 export function coachRefreshRequested(payload?: DonePayloadMeta): boolean {
   const refresh = payload?.actions_result?.coach_snapshot_refresh;

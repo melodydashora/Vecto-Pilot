@@ -113,8 +113,46 @@ test('a failed refresh retains the observation, its timestamp and an actionable 
   expect(result).toBeNull();
   expect(context.snapshot).toEqual(saved);
   expect(context.error).toContain('Synthetic collection unavailable');
-  expect(screen.getByRole('alert')).toHaveTextContent('previous observation is still shown');
+  expect(screen.getByRole('alert')).toHaveTextContent('Synthetic collection unavailable');
+  expect(screen.getByRole('status')).toHaveTextContent('Last observed just now');
   expect(screen.getByRole('button', { name: 'Refresh Coach context' })).toBeEnabled();
+  await act(async () => {
+    await expect(context.refreshForReply()).resolves.toEqual({
+      hasPrevious: true, reason: 'GPS worked, but Coach could not confirm the update. Retry in Coach.',
+    });
+  });
+});
+
+test.each(['unavailable', 'stale'])('a %s first reading gets one fresh retry and saves only the usable device fix', async issue => {
+  const clearWatch = jest.fn();
+  Object.assign(navigator.geolocation, { watchPosition: jest.fn(() => 0), clearWatch });
+  jest.mocked(navigator.geolocation.getCurrentPosition).mockImplementationOnce((success, failure) => {
+    if (issue === 'unavailable') failure?.({ code: 2 } as GeolocationPositionError);
+    else success({ coords: gps, timestamp: gps.timestamp - 60_000 } as unknown as GeolocationPosition);
+  });
+  render(<Probe />); await flush();
+  const reply = context.refreshForReply();
+  expect(requests).toHaveLength(1);
+  await act(async () => { await jest.advanceTimersByTimeAsync(4_001); });
+  expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(2);
+  expect(navigator.geolocation.getCurrentPosition).toHaveBeenLastCalledWith(expect.any(Function), expect.any(Function),
+    expect.objectContaining({ maximumAge: 0, enableHighAccuracy: true }));
+  expect(requests.map(r => r.options.method)).toEqual(['GET', 'POST']);
+  expect(clearWatch).toHaveBeenCalledWith(0);
+  expect(await reply).toBe(context.snapshot?.snapshot_id);
+  expect(context.snapshot?.snapshot_id).not.toBe(SAVED);
+});
+
+test('a coarse device fix never becomes a new Coach location and never falls back to IP', async () => {
+  saved = null;
+  gps.accuracy = 2400;
+  render(<Probe />); await flush();
+  const reply = context.refreshForReply();
+  await act(async () => { await jest.advanceTimersByTimeAsync(18_000); });
+  expect(await reply).toMatchObject({ hasPrevious: false, reason: expect.stringContaining('±2400 m') });
+  expect(context.snapshot).toBeNull();
+  expect(requests.map(r => r.options.method)).toEqual(['GET']);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 test.each(['headers', 'body'] as const)('a stalled %s times out without adopting its late receipt', async stage => {
@@ -275,8 +313,8 @@ test('failed activation refresh preserves the restored observation and a visible
     : response({ message: 'Synthetic collection unavailable' }, 502);
   render(<Probe />); await flush();
   expect(context.snapshot).toEqual(saved);
-  expect(screen.getByRole('alert')).toHaveTextContent('previous observation is still shown');
-  expect(screen.getByText(/observed 10 minutes ago/)).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Synthetic collection unavailable');
+  expect(screen.getByRole('status')).toHaveTextContent('Last observed 10 minutes ago');
   expect(requests.map(request => request.options.method)).toEqual(['GET', 'POST']);
 });
 

@@ -28,7 +28,8 @@ describe('October 17 observed formats — manual transcriptions', () => {
     const parsed = parseOfferText(uberMatch);
     assert.equal(parsed.price, 7.06);
     assert.equal(parsed.total_miles, 11.6);
-    assert.equal(parsed.total_minutes, 19);
+    assert.equal(parsed.pickup_wait_minutes, 1);
+    assert.equal(parsed.total_minutes, 20);
     assert.equal(parsed.per_mile, 0.61);
     assert.equal(parsed.product_type, 'UberX');
     assert.equal(checkSanity(parsed, DEFAULT_RULESET).ok, true);
@@ -60,7 +61,8 @@ describe('October 17 observed formats — manual transcriptions', () => {
     assert.equal(parsed.product_type, 'Comfort');
     assert.equal(parsed.price, 14.05);
     assert.equal(parsed.total_miles, 15.7);
-    assert.equal(parsed.total_minutes, 24);
+    assert.equal(parsed.pickup_wait_minutes, 1);
+    assert.equal(parsed.total_minutes, 25);
     assert.equal(parsed.platform_hint, 'unknown');
     assert.equal(mergePhase1Extraction(parsed, null).platform, 'unknown');
     assert.equal(checkSanity(parsed, DEFAULT_RULESET).ok, true);

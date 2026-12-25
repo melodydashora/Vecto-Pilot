@@ -35,7 +35,7 @@ import { toApiBlock } from "../../validation/transformers.js";
 import { getBriefingReadiness, BriefingNotReadyError, cachedBriefingRetryReason } from '../../lib/briefing/briefing-readiness.js';
 import { getSnapshotReadiness } from '../../lib/location/snapshot-readiness.js';
 import { validSnapshotDate } from '../../util/validate-snapshot.js';
-import { STRATEGY_STATUS, isStrategyComplete } from "../../lib/strategy/status-constants.js";
+import { STRATEGY_STATUS, VENUE_FAILURE_MESSAGE, isStrategyComplete } from "../../lib/strategy/status-constants.js";
 import { strategyMatchesBriefing, STRATEGY_SOURCE_RETRY, getStrategySource } from '../../lib/strategy/strategy-source.js';
 import { readStrategySource } from '../../lib/strategy/strategy-source-store.js';
 import { applyVenueFeedbackExclusions, VenueFeedbackError } from '../../lib/venue/venue-feedback.js';
@@ -84,6 +84,22 @@ router.get("/strategy/:snapshotId", requireAuth, requireSnapshotOwnership, async
     const readiness = getBriefingReadiness(briefingRow, snapshotId);
     if ((strategy?.status === 'error' || strategy?.status === STRATEGY_STATUS.FAILED) || readiness.failed) {
       const briefingFailed = readiness.failed || strategy?.error_message?.startsWith('briefing_failed:');
+      // A venue-only failure can follow a successful, independently saved
+      // Strategy. Return it as dated, read-only advice only after verifying the
+      // exact owner-bound snapshot and complete Briefing generation. Never
+      // turn this into a current result or query, generate or rank venues.
+      if (!briefingFailed && strategy?.status === STRATEGY_STATUS.FAILED &&
+          strategy.error_message === VENUE_FAILURE_MESSAGE && snapshotReadiness.ready && readiness.ready &&
+          sourceTimestamps.generatedAt && sourceTimestamps.snapshotCreatedAt && sourceTimestamps.strategyUpdatedAt &&
+          typeof strategy.strategy_for_now === 'string' && strategy.strategy_for_now.trim() &&
+          strategyMatchesBriefing(strategy, briefingRow, snapshotId)) {
+        return res.json({
+          ...sourceTimestamps, snapshotId, status: 'error', error: 'strategy_failed',
+          failedStep: 'venues', message: VENUE_FAILURE_MESSAGE,
+          phase: strategy.phase, briefingStatus: 'complete', strategyFresh: false,
+          savedStrategyForNow: strategy.strategy_for_now, retry: 'new_snapshot', timeElapsedMs: 0,
+        });
+      }
       return res.json({
         ...sourceTimestamps,
         status: 'error',

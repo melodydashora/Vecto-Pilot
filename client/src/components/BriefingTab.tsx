@@ -135,7 +135,7 @@ const BriefingTab = memo(function BriefingTab({
       {/* Events Sections */}
       {incomplete && <p role="status">Event collection is incomplete. Available events are shown below.</p>}
       {!incomplete && (isEventsLoading || eventsData?._pending) && !eventsData?._generationFailed && (
-        <Card className="bg-gradient-to-r from-indigo-50 to-purple-50 border-indigo-200">
+        <Card className="bg-gradient-to-r text-slate-900 from-indigo-50 to-purple-50 border-indigo-200">
           <CardContent className="p-6">
             <div className="flex items-center justify-center py-8">
               <Loader className="w-5 h-5 animate-spin text-indigo-600 mr-2" />
@@ -146,7 +146,7 @@ const BriefingTab = memo(function BriefingTab({
       )}
       {eventsData?._generationFailed && (
         // Failed ≠ empty: show the recorded reason, never "no events" (todo #24)
-        <Card className="bg-gradient-to-r from-indigo-50 to-purple-50 border-indigo-200">
+        <Card className="bg-gradient-to-r text-slate-900 from-indigo-50 to-purple-50 border-indigo-200">
           <CardContent className="p-6">
             <div role="alert" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
               Events are incomplete{eventsData?.reason ? ` — ${eventsData.reason}` : ''}.
@@ -161,7 +161,7 @@ const BriefingTab = memo(function BriefingTab({
         // server-provided reason instead of an empty silent card. Was previously
         // a blank EventsComponent render — users had no signal whether events
         // were still loading, broken, or genuinely empty.
-        <Card className="bg-gradient-to-r from-indigo-50 to-purple-50 border-indigo-200">
+        <Card className="bg-gradient-to-r text-slate-900 from-indigo-50 to-purple-50 border-indigo-200">
           <CardContent className="p-6">
             <div className="text-sm text-gray-600">{eventsData.reason}</div>
           </CardContent>
@@ -172,13 +172,13 @@ const BriefingTab = memo(function BriefingTab({
       )}
 
       {eventsData?.market_status === 'unavailable' && (
-        <p role="status" className="text-sm text-amber-800">Additional market events are temporarily unavailable.</p>
+        <p role="status" className="text-sm text-amber-800 dark:text-amber-300">Additional market events are temporarily unavailable.</p>
       )}
       {eventsData?.market_status === 'partial' && (
-        <p role="status" className="text-sm text-amber-800">Some market events have unconfirmed times and are not shown.</p>
+        <p role="status" className="text-sm text-amber-800 dark:text-amber-300">Some market events have unconfirmed times and are not shown.</p>
       )}
       {marketEventsToday.length > 0 && (
-        <Card className="bg-gradient-to-r from-amber-50 to-orange-50 border-amber-200">
+        <Card className="bg-gradient-to-r text-slate-900 from-amber-50 to-orange-50 border-amber-200">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">
               <button type="button" aria-expanded={expandedMarketEvents}

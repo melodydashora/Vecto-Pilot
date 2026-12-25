@@ -33,6 +33,7 @@ import { safeJsonParse } from '../shared/safe-json-parse.js';
 import { writeSectionAndNotify, CHANNELS, errorMarker } from '../briefing-notify.js';
 import { db } from '../../../db/drizzle.js';
 import { discovered_traffic } from '../../../../shared/schema.js';
+import { formatCoordinate, normalizeCoordinates } from '../../../../shared/coordinates.js';
 import { getTomTomTraffic, fetchRawTraffic } from '../../traffic/tomtom.js';
 
 /**
@@ -76,7 +77,7 @@ async function analyzeTrafficWithAI({ tomtomData, rawTraffic, city, state, forma
     // Build a strategic prompt focused on driver impact
     let prompt = `You are a traffic strategist for rideshare drivers. Analyze this traffic data and provide a STRATEGIC briefing.
 
-DRIVER POSITION: ${city}, ${state} (${driverLat ? parseFloat(driverLat).toFixed(6) : 'N/A'},${driverLon ? parseFloat(driverLon).toFixed(6) : 'N/A'})
+DRIVER POSITION: ${city}, ${state} (${formatCoordinate(driverLat)},${formatCoordinate(driverLon)})
 AREA: ${city}, ${state}
 
 TRAFFIC OVERVIEW:
@@ -248,8 +249,7 @@ export async function fetchTrafficConditions({ snapshot }) {
   }
   const city = snapshot.city;
   const state = snapshot.state;
-  const lat = snapshot.lat;
-  const lng = snapshot.lng;
+  const position = normalizeCoordinates(snapshot.lat, snapshot.lng);
   const timezone = snapshot.timezone;
 
   // Get current date in user's timezone
@@ -277,7 +277,8 @@ export async function fetchTrafficConditions({ snapshot }) {
   };
 
   // TRY TOMTOM FIRST (if configured + has coordinates) - real-time traffic data
-  if (process.env.TOMTOM_API_KEY && lat && lng) {
+  if (process.env.TOMTOM_API_KEY && position) {
+    const { lat, lng } = position;
     try {
       // 2026-02-10: PHASE 3 HARDENING - Fetch RAW traffic for AI analysis
       // This enables the "Briefer Model" to see patterns invisible to standard aggregation

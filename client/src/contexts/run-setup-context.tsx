@@ -4,6 +4,8 @@ import { API_ROUTES } from '@/constants/apiRoutes';
 import type { DriverProfile, DriverVehicle } from '@/types/auth';
 import type { OfferRulesetConfig } from '@/lib/offer-ruleset-schema';
 import { handleRequestAuthFailure } from '@/lib/session-auth';
+import { hasPreparedBriefing } from '@/lib/strategy-readiness';
+import { withRequestDeadline } from '@/lib/request-deadline';
 
 export interface MainRun {
   runId: string;
@@ -60,6 +62,8 @@ export interface SavedSetup {
 type SetupEditor = 'preferences' | 'offerAnalyzer';
 interface ContinueIntent {
   fingerprint: string;
+  automatic: boolean;
+  sourceSnapshotId: string;
   body: {
     requestId: string;
     expectedSettingsRevision: number | null;
@@ -105,9 +109,9 @@ export function useRunSetup() {
 // Location owns automatic starts; setup owns the session and request identities
 // shared by the initial start and explicit Strategy retries.
 export function RunSetupProvider({ children }: { children: React.ReactNode }) {
-  const { user, token, isAuthenticated } = useAuth();
+  const { user, token, isAuthenticated, sessionId } = useAuth();
   const scope = useMemo(() => user?.userId && token && isAuthenticated
-    ? { ownerId: user.userId, token } : null, [user?.userId, token, isAuthenticated]);
+    ? { ownerId: user.userId, token, sessionId } : null, [user?.userId, token, isAuthenticated, sessionId]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const [state, reactSetState] = useState<{ scope: typeof scope; setup: SavedSetup | null; run: MainRun | null; view: RunSetupValue['view']; reviewOpen: boolean; confirmed: boolean; preferencesConfirmed: boolean; saveUnconfirmed: boolean; loading: boolean; starting: boolean; error: string | null }>({ scope: null, setup: null, run: null, view: 'summary', reviewOpen: false, confirmed: false, preferencesConfirmed: false, saveUnconfirmed: false, loading: false, starting: false, error: null });
@@ -121,6 +125,7 @@ export function RunSetupProvider({ children }: { children: React.ReactNode }) {
     reactSetState(next);
   }, []);
   const requests = useRef(0);
+  const setupRequest = useRef<AbortController | null>(null);
   const decision = useRef(0);
   const startRef = useRef<{ controller: AbortController } | null>(null);
   const strategyStart = useRef<{ runId: string; snapshotId: string; sourceSnapshotId: string } | null>(null);
@@ -138,17 +143,23 @@ export function RunSetupProvider({ children }: { children: React.ReactNode }) {
   const reload = useCallback(async () => {
     if (!scope || scopeRef.current !== scope) return null;
     const request = ++requests.current;
+    setupRequest.current?.abort();
+    const controller = new AbortController();
+    setupRequest.current = controller;
     setState(prev => ({ ...prev, scope, confirmed: false, loading: true, error: null }));
     try {
-      const response = await fetch(API_ROUTES.MAIN_RUNS.SETUP, { headers: { Authorization: `Bearer ${scope.token}` }, cache: 'no-store' });
-      if (scopeRef.current !== scope || requests.current !== request) return null;
-      if (handleRequestAuthFailure(response.status, scope.token)) return null;
-      const data = await response.json();
-      if (scopeRef.current !== scope || requests.current !== request) return null;
+      const receipt = await withRequestDeadline(controller.signal, 20_000, 'Checking your saved session timed out. Try again.', async signal => {
+        const response = await fetch(API_ROUTES.MAIN_RUNS.SETUP, { headers: { Authorization: `Bearer ${scope.token}` }, cache: 'no-store', signal });
+        if (signal.aborted || handleRequestAuthFailure(response.status, scope.token)) return null;
+        return { response, data: await response.json() };
+      });
+      if (!receipt || scopeRef.current !== scope || requests.current !== request) return null;
+      const { response, data } = receipt;
       if (!response.ok) throw new Error(data.message || 'Could not confirm your saved setup.');
       if ((data.profile ? data.profile.userId !== scope.ownerId || !Number.isInteger(data.settingsRevision)
           : data.user?.userId !== scope.ownerId || data.settingsRevision !== null || data.ready !== false) ||
-          !data.sessionId || !Array.isArray(data.missingFields)) throw new Error('Saved setup did not confirm this account.');
+          !data.sessionId || (scope.sessionId && scope.sessionId !== data.sessionId) ||
+          !Array.isArray(data.missingFields)) throw new Error('Saved setup did not confirm this account.');
       if (data.currentSnapshot && (data.currentSnapshot.user_id !== scope.ownerId ||
           data.currentSnapshot.sessionId !== data.sessionId)) throw new Error('Saved location did not confirm this session.');
       const restore = hydratedSession.current?.scope !== scope || hydratedSession.current.sessionId !== data.sessionId;
@@ -167,7 +178,13 @@ export function RunSetupProvider({ children }: { children: React.ReactNode }) {
       if (changed) decision.current++;
       const confirmedSave = committedSaveAwaitingReadback.current;
       committedSaveAwaitingReadback.current = false;
-      const adopt = restore || (restoredConfirmed && restoredRun.runId !== admitted?.runId &&
+      // Focus can reveal a server commit after an explicit start lost its
+      // response. Preserve that exact intent for Retry until it is confirmed.
+      // A newly opened tab still recovers an unclaimed automatic start.
+      const intent = retry.current;
+      const awaitingReplay = intent && !intent.automatic && restoredConfirmed &&
+        restoredRun.sourceSnapshotId === intent.sourceSnapshotId && restoredRun.runId !== intent.body.expectedRunId;
+      const adopt = restore || (!awaitingReplay && restoredConfirmed && restoredRun.runId !== admitted?.runId &&
         !prior?.reviewOpen && !Object.keys(drafts.current.values).length && !mutations.current.size && !prior?.saveUnconfirmed);
       setState(prev => ({ ...prev, scope, setup: data, confirmed: true, loading: false, error: null,
         ...(adopt ? { run: restoredRun, preferencesConfirmed: restoredConfirmed, view: restoredRun ? 'running' as const : 'summary' as const,
@@ -202,6 +219,7 @@ export function RunSetupProvider({ children }: { children: React.ReactNode }) {
     return () => {
       decision.current++;
       requests.current++;
+      setupRequest.current?.abort();
       startRef.current?.controller.abort();
       startRef.current = null;
     };
@@ -302,7 +320,7 @@ export function RunSetupProvider({ children }: { children: React.ReactNode }) {
     if (!scope || !expectedSnapshotId || !saved?.ready || !stateRef.current.confirmed || (!firstBriefing && !stateRef.current.preferencesConfirmed) || stateRef.current.saveUnconfirmed ||
         (drafts.current.scope === scope && Object.keys(drafts.current.values).length > 0) ||
         stateRef.current.loading || mutations.current.size || startRef.current) return false;
-    if (firstBriefing && (saved.currentContextPending || !saved.currentSnapshot?.ready || !saved.currentSnapshot.briefingReady ||
+    if (firstBriefing && (stateRef.current.reviewOpen || saved.currentContextPending || !hasPreparedBriefing(saved.currentSnapshot) ||
         saved.currentSnapshot.snapshot_id !== expectedSnapshotId || saved.currentSnapshot.sourceSnapshotId !== expectedSnapshotId ||
         saved.currentRun?.sourceSnapshotId === expectedSnapshotId || saved.currentRun?.snapshotId === expectedSnapshotId)) return false;
     const operation = { controller: new AbortController() };
@@ -316,7 +334,7 @@ export function RunSetupProvider({ children }: { children: React.ReactNode }) {
       ? snapshot.sourceSnapshotId || snapshot.snapshot_id : expectedSnapshotId;
     const fingerprint = JSON.stringify([scope.ownerId, saved.sessionId, saved.settingsRevision,
       saved.rulesVersion, saved.rulesHash, saved.rulesSource, sourceSnapshotId]);
-    if (retry.current?.fingerprint !== fingerprint) retry.current = { fingerprint, body: {
+    if (retry.current?.fingerprint !== fingerprint) retry.current = { fingerprint, automatic: firstBriefing, sourceSnapshotId, body: {
       expectedSettingsRevision: saved.settingsRevision, expectedRulesVersion: saved.rulesVersion,
       expectedRulesHash: saved.rulesHash, expectedRunId: saved.currentRun?.runId ?? null,
       ...(saved.rulesSource && { expectedRulesSource: saved.rulesSource }),
@@ -324,14 +342,16 @@ export function RunSetupProvider({ children }: { children: React.ReactNode }) {
     const intent = retry.current;
     setState(prev => ({ ...prev, starting: true, error: null }));
     try {
-      const response = await fetch(API_ROUTES.MAIN_RUNS.CONTINUE, { method: 'POST',
-        headers: { Authorization: `Bearer ${scope.token}`, 'Content-Type': 'application/json' },
-        signal: operation.controller.signal,
-        body: JSON.stringify(intent.body) });
-      if (scopeRef.current !== scope || decision.current !== revision || operation.controller.signal.aborted) return false;
-      if (handleRequestAuthFailure(response.status, scope.token)) return false;
-      const run = await response.json();
-      if (scopeRef.current !== scope || decision.current !== revision) return false;
+      const receipt = await withRequestDeadline(operation.controller.signal, 30_000,
+        'Strategy start could not be confirmed. Retry to check this request.', async signal => {
+          const response = await fetch(API_ROUTES.MAIN_RUNS.CONTINUE, { method: 'POST',
+            headers: { Authorization: `Bearer ${scope.token}`, 'Content-Type': 'application/json' },
+            signal, body: JSON.stringify(intent.body) });
+          if (signal.aborted || handleRequestAuthFailure(response.status, scope.token)) return null;
+          return { response, run: await response.json() };
+        });
+      if (!receipt || scopeRef.current !== scope || decision.current !== revision) return false;
+      const { response, run } = receipt;
       if (!response.ok) {
         if (response.status >= 400 && response.status < 500) retry.current = null;
         if (response.status === 409) await reload();
@@ -346,7 +366,9 @@ export function RunSetupProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       if (!run.runId || !run.snapshotId || run.sessionId !== saved.sessionId || run.settingsRevision !== saved.settingsRevision ||
-          run.rulesVersion !== saved.rulesVersion || run.rulesHash !== saved.rulesHash) throw new Error('The new run did not confirm your saved setup.');
+          run.rulesVersion !== saved.rulesVersion || run.rulesHash !== saved.rulesHash ||
+          (saved.rulesSource && run.rulesSource !== saved.rulesSource) ||
+          (firstBriefing && run.sourceSnapshotId !== sourceSnapshotId)) throw new Error('The new run did not confirm your saved setup.');
       retry.current = null;
       strategyStart.current = { runId: run.runId, snapshotId: run.snapshotId, sourceSnapshotId: run.sourceSnapshotId ?? intent.body.expectedSnapshotId };
       setState(prev => ({ ...prev, run, view: 'running', reviewOpen: false, preferencesConfirmed: true, starting: false, error: null,

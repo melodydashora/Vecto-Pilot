@@ -260,7 +260,7 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <Gauge className="h-6 w-6 text-blue-500" />
             Offer Analyzer
           </h1>
@@ -293,10 +293,10 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
         {loadState === 'ready' && (
           <>
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-gray-700">Your rules</span>
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-200">Your rules</span>
               {meta?.isDefault && <Badge variant="outline">{meta.fromProfile ? 'from your profile' : 'using defaults'}</Badge>}
             </div>
-            <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-700">
+            <div className="space-y-2 rounded-lg border border-blue-100 bg-card dark:border-slate-700 p-3 text-sm text-slate-700 dark:text-slate-200">
               {!serviceSelection.loaded ? <p role="status">Confirming your saved services…</p>
                 : serviceSelection.error ? <p role="alert">{serviceSelection.error}</p>
                 : serviceSelection.services === null ? <p>You haven’t chosen services yet. Your existing offer limits still apply. Choose services in Preferences to show fewer controls.</p>
@@ -322,7 +322,7 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
               </Alert>}
               <TabsContent value="gates" forceMount hidden={activeTab !== 'gates'} className="mt-0 space-y-4">
                 {serviceSelection.loaded && !serviceSelection.error && hasRideServices && <GatesCard form={form} />}
-                {serviceSelection.loaded && !serviceSelection.error && !hasRideServices && <p className="text-sm text-gray-600">Ride gates are hidden because no ride services are selected. Saved ride rules are preserved.</p>}
+                {serviceSelection.loaded && !serviceSelection.error && !hasRideServices && <p className="text-sm text-slate-600 dark:text-slate-300">Ride gates are hidden because no ride services are selected. Saved ride rules are preserved.</p>}
               </TabsContent>
               <TabsContent value="rates" forceMount hidden={activeTab !== 'rates'} className="mt-0 space-y-4">
                 {serviceSelection.loaded && !serviceSelection.error && <RateTargetsCard form={form} selectedServices={serviceSelection.services} />}
@@ -339,7 +339,7 @@ function OfferAnalyzerEditor({ token }: { token: string }) {
                 {serviceSelection.loaded && !serviceSelection.error && hasRideServices && <GeographyCard form={form} />}
                 {serviceSelection.loaded && !serviceSelection.error && hasRideServices && <VisionRulesCard form={form} />}
               </TabsContent>
-              <div className="sticky bottom-20 z-20 bg-gradient-to-t from-gray-50 via-gray-50 to-transparent pt-4">
+              <div className="sticky bottom-20 z-20 bg-gradient-to-t from-slate-50 via-slate-50 dark:from-background dark:via-background to-transparent pt-4">
                 <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 shadow-md" disabled={isSaving || rulesConflict}>
                   {isSaving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : <><Save className="mr-2 h-4 w-4" />Save and review</>}
                 </Button>

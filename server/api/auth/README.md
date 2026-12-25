@@ -1,4 +1,4 @@
-> **Session contract updated:** 2026-10-09; see [authentication](../../../docs/architecture/AUTH.md) for verification boundaries.
+> Session contract updated December 25, 2026. See [authentication](../../../docs/architecture/AUTH.md) for verification boundaries.
 
 # Auth API (`server/api/auth/`)
 
@@ -31,8 +31,8 @@ POST /api/auth/google/exchange  - Verify Google identity and admit a session
 GET  /api/auth/apple            - Apple Sign In redirect (stub → returns error)
 ```
 
-Google sign-in is implemented. A replacement action starts a fresh Google flow
-with `replaceSessionId` bound to server-stored OAuth state. Apple remains a stub.
+One successful Google exchange signs the driver in even if another device is
+still signed in. Apple remains a stub.
 See [the complete contract](../../../docs/architecture/AUTH.md) for account
 adoption, incomplete profiles, recovery and terms handling.
 
@@ -60,13 +60,11 @@ Three-table architecture for clean separation of concerns:
 
 ### Session Flow
 
-**Login:**
-1. Verify credentials against `driver_profiles` + `auth_credentials`
-2. Lock the credential and owner rows; recheck the verified credentials and current session
-3. Return `409 session_already_active` with `activeSessionId` if an ordinary login finds a live session
-4. An explicit replacement must supply the matching `replaceSessionId` and a fresh recovery proof; a stale confirmation cannot replace a newer session
-5. Rotate the admitted session, reset its clocks and current snapshot/MAIN pointers, and sign the session-bound JWT within the transaction
-6. Commit before returning the token and public profile/vehicle projection
+**Password login**
+1. Verify credentials against `driver_profiles` and `auth_credentials`.
+2. Recheck the password hash and lockout under the credential lock.
+3. Lock the owner row and rotate the session. Reset its clocks and clear the current snapshot and MAIN pointers.
+4. Sign the session-bound JWT within the transaction. Commit before returning the token and public profile and vehicle fields.
 
 Registration leaves `session_id` null; the web client asks the driver to sign in.
 The registration compatibility token is bound to an unused session ID and cannot
@@ -85,15 +83,23 @@ authenticate the account.
 - Hard limit: 2 hours from `session_start_at`
 - If expired: UPDATE `users` row to clear session, return 401
 
-### One current session, explicit replacement
+### One current session
 
-A verified conflicting login offers **Close other sessions and sign in**. It
-does not replace a live session until the driver chooses that action. Passwords
-are verified again; Google uses a fresh OAuth flow and its stored target session.
-Replacement changes the session pointer, preserves account data and invalidates
-tokens bound to the former session. A delayed logout or recovery cannot affect
-the new session. Legacy tokens without session binding remain a separate
-retirement limitation; see [authentication](../../../docs/architecture/AUTH.md).
+Successful password and Google sign-ins replace the previous session without
+another confirmation. The owner lock ensures the last sign-in to commit owns
+the session. Account data and saved offers survive. Tokens bound to the
+previous session fail authentication. A delayed logout or recovery cannot
+affect the new session. See [authentication](../../../docs/architecture/AUTH.md)
+for the limitations of older tokens without session binding.
+
+### Interrupted sign-in
+
+`POST /login/recovery` takes the saved `recoveryProof`. An unknown proof
+returns `202` by default. With `endIfMissing: true`, the server can atomically
+record cancellation for an unclaimed proof and return `410`, blocking a late
+login. This option leaves processing attempts (`202`) and completed live
+sessions (`200`) intact. Use `POST /login/recovery/cancel` for explicit
+cancellation of an existing attempt.
 
 ## Security
 
@@ -121,13 +127,13 @@ Both return `ok`, `token` and the explicit public
 rows and credentials are never serialized. Login returns a session-bound JWT;
 registration has the non-authenticating token and null session described above.
 
-### Active Session (409)
+### Stale target from an older client (409)
 
-`error: 'session_already_active'`, `message` and `activeSessionId` are returned
-only after credentials have been verified. The session ID identifies the target
-for an explicit replacement; it is not an authentication credential. A stale
-target returns a new active-session conflict or `session_changed` without
-replacing anything.
+Older clients that supply `replaceSessionId` must also supply a fresh recovery
+proof. Google binds the target to one-time OAuth state. If the target no
+longer matches, the server preserves the current session and returns
+`session_already_active` with `activeSessionId` for a live session, or
+`session_changed` otherwise. Ordinary sign-ins omit the target.
 
 ### Session Expired (401)
 ```json

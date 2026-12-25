@@ -219,6 +219,8 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
   // "Tiles still not loaded" warnings that biased diagnosis.
   const tilesTimeoutRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [mapError, setMapError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // 2026-04-04: Track last processed event data to prevent infinite re-render loop.
   // Previously, any parent re-render created a new events array reference,
@@ -234,8 +236,15 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
     if (!mapRef.current) return;
 
     let cancelled = false;
+    // The shared loader may still be pending when a connection drops. Limit
+    // this view's wait without replacing the script used by other consumers.
+    const loadTimer = window.setTimeout(() => {
+      cancelled = true;
+      setMapError(true);
+    }, 15_000);
     loadGoogleMaps({ libraries: ['maps', 'marker', 'geometry'] })
       .then((googleApi) => {
+        window.clearTimeout(loadTimer);
         if (cancelled || !mapRef.current) return;
 
         // PHASE B: container-dimension check at construct time. Most common
@@ -305,7 +314,10 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
       })
       .catch((err) => {
         if (cancelled) return;
-        console.error('[StrategyMap] Failed to initialize Google Maps:', err);
+        window.clearTimeout(loadTimer);
+        setMapReady(false);
+        setMapError(true);
+        if (DEBUG_MAP_ENABLED) console.error('[StrategyMap] Failed to initialize Google Maps:', err);
       });
 
     return () => {
@@ -314,6 +326,7 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
       // Singleton loader owns the <script> tag — do NOT remove it here.
       // PHASE F: incident markers added to the cleanup sweep.
       cancelled = true;
+      window.clearTimeout(loadTimer);
       if (tilesTimeoutRef.current !== null) {
         window.clearTimeout(tilesTimeoutRef.current);
         tilesTimeoutRef.current = null;
@@ -323,8 +336,9 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
       eventMarkersRef.current.forEach((m) => { m.map = null; });
       incidentMarkersRef.current.forEach((m) => { m.map = null; });
       infoWindowRef.current?.close();
+      mapInstanceRef.current = null;
     };
-  }, []);
+  }, [attempt]);
 
   // Add driver location + venue markers
   useEffect(() => {
@@ -816,15 +830,16 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
     console.log(`[StrategyMap] Added ${incidents.length} incident markers (${incidents.filter((i) => i.severity === 'high').length} high severity)`);
   }, [mapReady, incidents, layerVisibility.incidents]);
 
-  return (
-    <div className="mb-24" data-testid="map-tab">
-      {isLoading && (
-        <div className="flex items-center justify-center py-12 text-gray-500">
-          <Loader className="w-5 h-5 animate-spin mr-2" />
-          Loading map...
-        </div>
-      )}
+  if (mapError) return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2 text-sm" data-testid="map-unavailable">
+      <p role="status" className="text-muted-foreground">Map unavailable</p>
+      <button type="button" className="min-h-11 rounded-lg px-2 font-medium text-blue-700 hover:bg-muted dark:text-blue-300"
+        onClick={() => { setMapError(false); setAttempt(n => n + 1); }}>Retry map</button>
+    </div>
+  );
 
+  return (
+    <div data-testid="map-tab">
       {/* PHASE F: map container wrapped in a positioned parent so layer-toggle
           chips can float top-right without affecting map sizing. */}
       <div className="relative">
@@ -832,7 +847,7 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
           ref={mapRef}
           style={{
             width: '100%',
-            height: '600px',
+            height: 'clamp(304px, 54dvh, 600px)',
             borderRadius: '8px',
             overflow: 'hidden',
             border: '1px solid #e5e7eb',
@@ -841,9 +856,14 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
           data-testid="google-map-container"
         />
 
+        {!mapReady && (
+          <div role="status" className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-muted text-sm text-muted-foreground">
+            <Loader className="size-4 motion-safe:animate-spin" aria-hidden />Loading map…
+          </div>
+        )}
         {/* Layer toggle chips (top-right). Currently just incidents; future
             phases will add zone subtypes here. */}
-        <div className="absolute top-3 right-3 flex gap-2 z-10" data-testid="map-layer-toggles">
+        <div className="absolute top-3 right-3 flex gap-2 z-10" hidden={!mapReady} data-testid="map-layer-toggles">
           <button
             type="button"
             onClick={() => setLayerVisibility((prev) => ({ ...prev, incidents: !prev.incidents }))}
@@ -867,8 +887,8 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
       </div>
 
       {/* Legend */}
-      <div className="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
-        <h3 className="font-semibold text-gray-800 mb-3">Map Legend</h3>
+      <details className="mt-2 rounded-xl border border-gray-200 bg-gray-50 px-4">
+        <summary className="cursor-pointer py-3 text-sm font-semibold text-gray-800">Map legend</summary>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
           {/* Strategy Venues Column */}
           <div className="space-y-2">
@@ -954,12 +974,10 @@ const StrategyMap: React.FC<StrategyMapProps> = ({
             Off by default. Use the toggle in the top-right of the map to show TomTom incidents (accidents, jams, road closures).
           </div>
         </div>
-      </div>
+      </details>
 
-      {venues.length === 0 && !isLoading && (
-        <div className="text-center py-12 text-gray-500">
-          <p>No venues to display. Generate recommendations to see them on the map.</p>
-        </div>
+      {isLoading && mapReady && !venues.length && (
+        <p className="pt-2 text-sm text-muted-foreground">Loading venues…</p>
       )}
     </div>
   );

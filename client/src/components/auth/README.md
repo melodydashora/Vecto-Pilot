@@ -72,19 +72,12 @@ responses before they can change the new owner's state.
 The form stays visible during saved-session checks, sign-out and password submission.
 After a failed or timed-out check the driver can continue the saved sign-in or
 explicitly sign out of the saved account. The page enables fresh password and
-Google submissions once the previous attempt or session is resolved. A separate verified password or Google
-login displays the server's existing-session warning with **Close other sessions
-and sign in**. The action is explicit: ordinary sign-in does not replace another
-live session.
+Google submissions once the previous attempt or session is resolved.
 
-Password replacement resubmits the entered credentials with the conflict's
-session ID and a fresh recovery proof. Editing credentials clears the old
-conflict. Google replacement starts fresh OAuth so Google verifies the account
-again; the consumed authorization code is never reused. The server binds that
-replacement to one-time OAuth state and checks that the targeted session still
-belongs to the verified account. A newer session requires a new warning and
-choice. Passwords are not persisted, and interrupted replacement uses the same
-login recovery flow below. See [authentication](../../../../docs/architecture/AUTH.md)
+One successful password or Google sign-in replaces a session on another device
+immediately. The driver sees no extra confirmation and never needs a second
+Google exchange to close the prior session. The client saves neither passwords
+nor Google authorization codes. See [authentication](../../../../docs/architecture/AUTH.md)
 for session-bound token invalidation and the legacy unbound-token limitation.
 
 If server logout fails, the sign-in page shows **Finish signing out** and offers
@@ -95,13 +88,17 @@ and recovery survives reload and synchronizes across same-origin tabs. Late logo
 responses cannot clear a newer session or newer pending logout. Covered by
 `tests/client/logout-recovery.test.tsx` with synthetic network and storage events.
 
-Interrupted password/Google sign-in keeps a separate durable proof for each
-attempt. `LoginRecovery` offers **Try again** to retrieve the original session
-and **Cancel sign-in** to end that attempt safely. New login is blocked while its
-outcome remains unknown. Recovery keeps original session/JWT clocks and Google
-terms/adoption flags; cancellation survives reload and fences delayed responses.
-The proof is removed only after token storage, a terminal result, or confirmed
-server cancellation. See [authentication](../../../../docs/architecture/AUTH.md).
+After an interrupted sign-in, the browser checks once automatically using
+the saved proof. It also checks on return when one saved attempt needs
+recovery and no account is active. This check never resends a password or
+Google code. It can recover the original live session or end an attempt the
+server never received so the driver can sign in again.
+
+If the server is still processing the request or recovery is unavailable,
+`LoginRecovery` offers **Try again** and **Cancel sign-in**. The browser keeps
+the proof until it stores the token, receives a terminal result or confirms
+cancellation. Recovery preserves the original session and token expiry and
+Google terms and adoption flags. See [authentication](../../../../docs/architecture/AUTH.md).
 
 - **State from:** `../../contexts/auth-context.tsx`
 - **Used by:** `../../routes.tsx`

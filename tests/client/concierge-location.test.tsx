@@ -10,14 +10,21 @@ jest.unstable_mockModule('@/components/concierge/AskConcierge', () => ({ AskConc
 const { default: Page } = await import('@/pages/concierge/PublicConciergePage');
 let positions: PositionCallback[];
 const response = (data: unknown) => ({ ok: true, json: async () => data }) as Response;
-const fix = () => ({ timestamp: Date.now(), coords: { latitude: 1.123456789, longitude: 2.123456789, accuracy: 5 } }) as GeolocationPosition;
+const fix = (latitude = 1.123456789, longitude = 2.123456789) =>
+  ({ timestamp: Date.now(), coords: { latitude, longitude, accuracy: 5 } }) as GeolocationPosition;
 const resolved = () => ({ lat: fix().coords.latitude, lng: fix().coords.longitude, timezone: 'UTC' });
 async function flush() { await act(async () => { await Promise.resolve(); }); }
 beforeEach(() => {
   token = 'bookmark-a'; positions = [];
   navigate.mockClear(); localStorage.clear();
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: jest.fn((callback: PositionCallback) => positions.push(callback)) } });
-  global.fetch = jest.fn<typeof fetch>().mockImplementation(async input => String(input).includes('/context?') ? response(resolved()) : response({ ok: true }));
+  global.fetch = jest.fn<typeof fetch>().mockImplementation(async input => {
+    if (!String(input).includes('/context?')) return response({ ok: true });
+    // The server echoes the coordinates parsed from the URL. Returning the
+    // original GPS fixture here would conceal precision loss on the wire.
+    const query = new URL(String(input), 'https://fixture.test').searchParams;
+    return response({ lat: Number(query.get('lat')), lng: Number(query.get('lng')), timezone: 'UTC' });
+  });
 });
 afterEach(() => { cleanup(); jest.restoreAllMocks(); });
 
@@ -61,4 +68,12 @@ test('Google context keeps the supplied precision, while mismatching coordinates
   await act(async () => { positions[1](fix()); });
   expect(screen.queryByTestId('context')).toBeNull();
   expect(screen.getByRole('alert').textContent).toContain('Location changed');
+});
+test('Concierge sends padded zero and very small coordinates in decimal notation', async () => {
+  render(<Page />); await flush();
+  fireEvent.click(screen.getByText('Use my precise location'));
+  await act(async () => { positions[0](fix(0, -1.23e-7)); });
+  const [url] = jest.mocked(fetch).mock.calls.find(([input]) => String(input).includes('/context?'))!;
+  expect(String(url)).toContain('?lat=0.000000&lng=-0.000000123');
+  expect(JSON.parse(screen.getByTestId('context').textContent!)).toMatchObject({ lat: 0, lng: -1.23e-7 });
 });

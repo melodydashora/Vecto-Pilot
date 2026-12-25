@@ -8,6 +8,9 @@
  * @updated 2026-01-15 (Complete audit - ALL endpoints centralized)
  */
 
+// The browser and the Node-based route fixtures both import this module.
+import { formatCoordinate } from '../../../shared/coordinates.js';
+
 export const API_ROUTES = {
   MAIN_RUNS: {
     SETUP: '/api/main-runs/setup',
@@ -208,12 +211,13 @@ export const API_ROUTES = {
   // =========================================================================
   CONCIERGE: {
     SESSION: '/api/concierge/session',
-    PUBLIC_CONTEXT: (token: string, lat: number, lng: number) => `/api/concierge/p/${encodeURIComponent(token)}/context?lat=${lat.toFixed(6)}&lng=${lng.toFixed(6)}`,
+    PUBLIC_CONTEXT: (token: string, lat: number, lng: number) =>
+      `/api/concierge/p/${encodeURIComponent(token)}/context?lat=${formatCoordinate(lat)}&lng=${formatCoordinate(lng)}`,
     TOKEN: '/api/concierge/token',
     PREVIEW: '/api/concierge/preview',
     PUBLIC_PROFILE: (token: string) => `/api/concierge/p/${token}`,
     PUBLIC_WEATHER: (token: string, lat: number, lng: number) =>
-      `/api/concierge/p/${token}/weather?lat=${lat}&lng=${lng}`,
+      `/api/concierge/p/${token}/weather?lat=${formatCoordinate(lat)}&lng=${formatCoordinate(lng)}`,
     PUBLIC_EXPLORE: (token: string) => `/api/concierge/p/${token}/explore`,
     PUBLIC_ASK: (token: string) => `/api/concierge/p/${token}/ask`,
     PUBLIC_ASK_STREAM: (token: string) => `/api/concierge/p/${token}/ask-stream`,

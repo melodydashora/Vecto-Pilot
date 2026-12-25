@@ -39,6 +39,13 @@ beforeEach(() => {
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
 describe('independent Coach observation and saved source composition', () => {
+  test('coordinates in Coach text retain all digits, pad zero and omit invalid positions', async () => {
+    const context = await dal.getCompleteContext(null, null, 'owner', { coachSnapshot: coach });
+    const prompt = (lat, lng) => dal.formatContextForPrompt({ ...context, snapshot: { ...context.snapshot, lat, lng } });
+    expect(prompt(0, -118.123456789)).toContain('Coordinates: 0.000000,-118.123456789');
+    expect(prompt('invalid', -118)).not.toContain('Coordinates:');
+  });
+
   test('current market uses Coach coordinates and city; all saved guidance keeps its original source identity', async () => {
     const originals = structuredClone({ sourceRow, coach, briefing, strategy });
     const context = await dal.getCompleteContext('source-id', null, 'owner', { coachSnapshot: coach });

@@ -10,6 +10,7 @@
 //   now — Phase B will address model-name leakage in those callsites.
 
 import OpenAI from "openai";
+import { openAIFailureReason } from './openai-failure.js';
 import { aiLog, chainLog, OP } from "../../../logger/workflow.js";
 
 // 2026-04-30: chain-aware logging — derive {parent, sub} from the role passed
@@ -158,7 +159,7 @@ export async function callOpenAI({ model, system, user, messages, maxTokens, tem
     const requestOptions = {};
     if (signal) requestOptions.signal = signal;
     // The Offer Analyzer router owns the shared deadline and fallback attempt.
-    if (isOfferAnalyzer) requestOptions.maxRetries = 0;
+    if (isOfferAnalyzer || role === 'VENUE_SCORER' || role === 'STRATEGY_TACTICAL') requestOptions.maxRetries = 0;
     const res = Object.keys(requestOptions).length
       ? await openai.chat.completions.create(body, requestOptions)
       : await openai.chat.completions.create(body);
@@ -203,8 +204,10 @@ export async function callOpenAI({ model, system, user, messages, maxTokens, tem
       logAiError(role, 'OpenAI error', new Error(error));
       return { ok: false, output: '', error };
     }
-    logAiError(role, `OpenAI error`, err);
-    return { ok: false, output: "", error: err?.message || String(err) };
+    const reason = openAIFailureReason(err, err?.status);
+    const error = signal?.aborted ? 'OpenAI request cancelled' : `OpenAI request failed (${reason})`;
+    logAiError(role, 'OpenAI error', new Error(error));
+    return { ok: false, output: '', error };
   }
 }
 

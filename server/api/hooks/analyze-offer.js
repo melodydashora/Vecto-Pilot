@@ -23,6 +23,10 @@ import { getRoleConfig } from '../../lib/ai/model-registry.js';
 import { parseOfferText, formatPerMileForVoice } from '../../lib/offers/parse-offer-text.js';
 import { normalizeOfferBody, normalizeShortcutSystem } from '../../lib/offers/normalize-offer-body.js';
 import { downscaleOfferImage } from '../../lib/offers/downscale-offer-image.js';
+import { classifyOfferCapture, selectPhoneCapture } from '../../lib/offers/capture-kind.js';
+import { createPhase1Budget, Phase1Timeout } from '../../lib/offers/phase1-budget.js';
+import { offerFeedback } from '../../lib/offers/offer-feedback.js';
+import { offerServiceForProduct } from '../../../shared/driver-services.js';
 import { parseModelJson } from '../../lib/offers/parse-model-json.js';
 import { adjudicatePhase1, mergePhase1Extraction, normalizeOfferPlatform, normalizePhase1Model, offerNumber } from '../../lib/offers/phase1-decision.js';
 // 2026-06-20: Unified rules engine — single source for the prompts AND the
@@ -82,7 +86,6 @@ const router = Router();
 // session lock) covers duplicates that land on different Cloud Run instances.
 const requestDedup = createRequestDedup({ ttlMs: DEFAULT_DEDUP_TTL_MS });
 const DUPLICATE_WINDOW_SEC = Math.round(DEFAULT_DEDUP_TTL_MS / 1000);
-const DUPLICATE_JOIN_TIMEOUT_MS = 30_000; // > Phase-1 timeout (20 s); a joiner never waits forever
 // The storage-level guard compares REQUEST arrival times (parsed_data_json.request_at, epoch
 // ms) so its window is exactly DUPLICATE_WINDOW like the in-memory gate — created_at is
 // STORAGE time, which Phase 2 delays by 5-45 s (live test 2026-08-17: a re-send at 55 s was
@@ -153,15 +156,9 @@ function respondNoData(res, startTime, dedupClaim, priorReason, ruleReceipt) {
   return payload;
 }
 
-// 2026-04-16: Build TTS-friendly voice line for Siri Shortcuts "Speak Text" action.
-// Composes: "<Decision>. <perMileSpoken>, <N> mile(s)[, <qualifier>]."
-// Examples:
-//   ACCEPT, $1.12, 8mi              → "Accept. dollar twelve per mile, 8 miles."
-//   REJECT, $0.78, 14mi, "too far"  → "Reject. seventy-eight cents per mile, 14 miles, too far."
-//   NO DATA                         → "No data. Decide manually."
-// Qualifier is sniffed from the terse Phase-1 reason ("low"/"floor"/"too far"/"rating") and
-// rendered as a natural-language tail. Siri's TTS handles bare digits ("14 miles") as words.
-function buildVoiceLine(decision, perMile, totalMiles, reason, { delivery = false } = {}) {
+// Lead with the decision and the full-ride rates. Active-mile rules
+// retain a separately labeled decision rate.
+function buildVoiceLine(decision, perMile, totalMiles, reason, { delivery, spoken, active }) {
   const decisionWord = decision === 'ACCEPT' ? 'Accept'
     : decision === 'REJECT' ? 'Reject'
     : String(decision || '').toLowerCase().replace(/^./, c => c.toUpperCase());
@@ -181,7 +178,8 @@ function buildVoiceLine(decision, perMile, totalMiles, reason, { delivery = fals
     return 'No data. Decide manually.';
   }
 
-  const perMileSpoken = formatPerMileForVoice(perMile);
+  const ratePhrase = spoken || formatPerMileForVoice(perMile);
+  const activePhrase = active ? `, ${formatPerMileForVoice(perMile)} trip miles only` : '';
   const milesRounded = Math.round(totalMiles);
   // Delivery: the card's one line is the TOTAL (restaurant + drop) — say so, to the tenth.
   const milesPhrase = delivery
@@ -207,7 +205,7 @@ function buildVoiceLine(decision, perMile, totalMiles, reason, { delivery = fals
     if (reasonLower.includes(token)) { qualifier = `, ${phrase}`; break; }
   }
 
-  return `${decisionWord}. ${perMileSpoken}, ${milesPhrase}${qualifier}.`;
+  return `${decisionWord}. ${ratePhrase}${activePhrase}, ${milesPhrase}${qualifier}.`;
 }
 
 // 2026-06-20: Build the terse Phase-1 reason string from the rules-engine reasonKind,
@@ -244,9 +242,10 @@ function terseReason(reasonKind, perMile, totalMiles, tier) {
 
 // 2026-02-17: Multer for multipart form-data uploads (Siri sends raw image, no base64)
 // Memory storage — no disk writes, image stays in RAM as Buffer
+const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB max (matches express.json limit)
+  limits: { fileSize: MAX_SCREENSHOT_BYTES, files: 2 }, // 5MB max (matches express.json limit)
 });
 
 // 2026-06-20: Phase-1 prompts now come from server/lib/offers/rules-engine.js
@@ -274,8 +273,10 @@ const upload = multer({
 // which for multipart only exists after multer. Untokened multipart requests used to share
 // one per-IP bucket (many drivers behind a carrier NAT = one 20/min bucket). Cost-wise this
 // is the same class as express.json, which already parses before the limiter.
-router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (req, res) => {
+router.post('/analyze-offer', upload.array('image', 2), offerHookLimiter, async (req, res, next) => {
   const startTime = Date.now();
+  const budget = createPhase1Budget();
+  let ruleReceipt = { personal_rules_verified: false, ruleset_version: null, selection_verified: false };
   let dedupClaim = null; // { settle, fail } once this request owns its fingerprint
   // Counts begin after upload parsing and rate limiting, not at the network edge.
   const audit = createOfferAttemptAudit({ write: line => tagLog(['HOOKS'], line) });
@@ -283,7 +284,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
 
   try {
     // 2026-02-17: Normalize input from either JSON body or multipart form fields
-    // Multipart: req.file has the image buffer, req.body has text fields
+    // Multipart: req.files contains the current capture, req.body has text fields
     // JSON: req.body has everything including base64 image string
     //
     // 2026-08-14: field names pass through the deterministic alias table
@@ -301,6 +302,8 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     }
 
     let text, image, image_type, device_id, latitude, longitude, source;
+    let buffer = null;
+    let pair = null;
 
     if (rawImageBody) {
       // RAW PATH — MacroDroid Content Body: File (Content-Type image/* or octet-stream). No
@@ -309,6 +312,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
       // The image type is sniffed from magic bytes so the client's content-type choice is
       // not load-bearing.
       const b = req.body;
+      buffer = b;
       image = b.toString('base64');
       image_type = (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) ? 'image/png'
         : (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) ? 'image/jpeg'
@@ -323,18 +327,29 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
       longitude = req.query.longitude;
       source = req.query.source || 'android_vision';
       console.log(`[HOOKS] Raw image upload: ${Math.round(b.length / 1024)}KB ${image_type} (file-body mode)`);
-    } else if (req.file) {
+    } else if (req.files?.length) {
       // MULTIPART PATH — image came as file upload (raw bytes, no base64 from Siri)
       // Server encodes to base64 here — <1ms on server vs ~200ms on iOS
-      image = req.file.buffer.toString('base64');
-      image_type = req.file.mimetype || 'image/jpeg';
+      const size = req.files.reduce((sum, file) => sum + file.size, 0);
+      if (size > MAX_SCREENSHOT_BYTES) {
+        audit.record('error', { reason_kind: 'payload_too_large', decision: 'NO DATA', http_status: 413 });
+        // Reuse the same spoken 413 as a single oversize upload.
+        return next(Object.assign(new Error('Capture exceeds 5 MiB'), { type: 'entity.too.large' }));
+      }
+      if (req.files.length === 2) {
+        pair = req.files.map(file => file.buffer);
+      } else {
+        buffer = req.files[0].buffer;
+        image = buffer.toString('base64');
+        image_type = req.files[0].mimetype || 'image/jpeg';
+      }
       // Form fields come through req.body even with multer
       text = offerBody.text || null;
       device_id = offerBody.device_id;
       latitude = offerBody.latitude;
       longitude = offerBody.longitude;
       source = offerBody.source || 'siri_vision';
-      const sizeKB = Math.round(req.file.size / 1024);
+      const sizeKB = Math.round(size / 1024);
       console.log(`[HOOKS] Multipart upload: ${sizeKB}KB ${image_type} (server-encoded base64 in <1ms)`);
     } else {
       // JSON PATH — existing flow (base64 image or OCR text in JSON body)
@@ -351,10 +366,22 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     const shortcutSystem = normalizeShortcutSystem(
       req.get('x-shortcut-system') ?? offerBody.shortcut_system ?? req.query?.shortcut_system,
     );
-    audit.set({ input_mode: image ? (text ? 'mixed' : 'vision') : text ? 'text' : null });
-    audit.observeText(text);
-
-    if (!text && !image) {
+    if (Array.isArray(image) && image.length === 2 && image.every(data => typeof data === 'string')) {
+      pair = image.map(data => Buffer.from(data.replace(/^data:image\/[\w.+-]+;base64,/i, ''), 'base64'));
+      image = null;
+    }
+    audit.set({ input_mode: pair ? 'vision' : image ? (text ? 'mixed' : 'vision') : text ? 'text' : null });
+    if (!pair) audit.observeText(text);
+    // Never join two OCR transcripts or stringify a photo list.
+    if ((text != null && typeof text !== 'string') || (image != null && typeof image !== 'string')) {
+      audit.record('error', { reason_kind: 'ambiguous_capture', decision: 'NO DATA', http_status: 400 });
+      return res.status(400).json({
+        success: false, ...ruleReceipt, decision: 'NO DATA', reason_kind: 'ambiguous_capture',
+        reason: 'send one offer', voice: 'No data. Decide manually.', notification: 'NO DATA: send one offer',
+        analyzed_at: new Date().toISOString(), response_time_ms: Date.now() - startTime, notices: [],
+      });
+    }
+    if (!text && !image && !pair) {
       audit.record('error', { reason_kind: 'missing_payload', http_status: 400 });
       return res.status(400).json({ error: 'Missing text or image payload' });
     }
@@ -378,7 +405,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     // the fingerprint, so "same card, rules just changed" is a NEW analysis, not a replay
     // (review: the documented test-before-you-drive loop re-sends the same card after a
     // rules edit).
-    const { ruleset, userId, version: rulesetVersion, hash: rulesetHash, status: rulesStatus, selectedServices = null } = await resolveRuleset(shortcutToken);
+    const { ruleset, userId, version: rulesetVersion, hash: rulesetHash, status: rulesStatus, selectedServices = null } = await budget.run('rules', () => resolveRuleset(shortcutToken));
     audit.owner(userId);
     audit.record('identity');
     if (shortcutToken && (!ruleset || !userId)) {
@@ -392,12 +419,53 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
         response_time_ms: Date.now() - startTime, notices: [],
       });
     }
-    const ruleReceipt = {
+    ruleReceipt = {
       personal_rules_verified: Boolean(shortcutToken && userId && ruleset),
       ruleset_version: rulesetVersion ?? null,
       selection_verified: selectedServices !== null,
     };
     if (userId) console.log(`[HOOKS] Ruleset resolved: user=${userId} v${rulesetVersion ?? 'default'}`);
+
+    const skipCapture = kind => {
+      audit.record('skipped', { decision: 'NO DATA', reason_kind: kind, http_status: 200 });
+      const reason = {
+        carplay: 'CarPlay screen', gallery: 'photo gallery', not_offer: 'no current offer',
+        ambiguous_capture: 'multiple offers',
+      }[kind];
+      const payload = {
+        success: true, ...ruleReceipt, decision: 'NO DATA', reason_kind: kind, reason,
+        voice: 'No data. Decide manually.', speak: false, notification: `NO DATA: ${reason}`,
+        response_time_ms: Date.now() - startTime, analyzed_at: new Date().toISOString(), notices: [],
+      };
+      return res.json(payload);
+    };
+    if (pair) {
+      const phone = await budget.run('select_phone', () => selectPhoneCapture(pair, source));
+      if (!phone) return skipCapture('ambiguous_capture');
+      buffer = phone.buffer;
+      image_type = phone.mimeType;
+      image = buffer.toString('base64');
+      // A text field accompanying two pictures has no reliable frame association.
+      text = null;
+    } else if (image && !buffer) {
+      const prefix = /^data:([^;]+);base64,/i.exec(image);
+      if (prefix) image_type = prefix[1];
+      image = image.slice(prefix?.[0].length ?? 0).replace(/\s/g, '');
+      buffer = Buffer.from(image, 'base64');
+    }
+
+    // 1. PRE-PARSE OCR text server-side — regex extraction of price, miles, times
+    // 2026-02-16: Deterministic, <1ms, more reliable than LLM math.
+    // LLM still gets raw text for addresses, platform, and destination quality analysis.
+    const preParsed = text ? parseOfferText(text) : null;
+    if (preParsed) {
+      console.log(`[HOOKS] 📊 Pre-parsed: $${preParsed.price || '?'} / ${preParsed.total_miles || '?'}mi = $${preParsed.per_mile || '?'}/mi (${preParsed.parse_confidence})`);
+    }
+
+    // Screen before replay so an explicit CarPlay source cannot receive a
+    // cached phone verdict for the same bytes.
+    const screen = await budget.run('capture', () => classifyOfferCapture({ text, source, preParsed, buffer }));
+    if (screen) return skipCapture(screen);
 
     // ═══ IDEMPOTENCY GATE ═════════════════════════════════════════════════════
     // Fingerprint = who (token > device_id > ip) + what (text and/or image bytes)
@@ -415,20 +483,17 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     try {
       let claim = requestHash ? requestDedup.claim(requestHash) : null;
       if (claim?.hit) {
-        let joinTimer = null;
         try {
-          const first = await Promise.race([
-            claim.promise,
-            new Promise((_, reject) => { joinTimer = setTimeout(() => reject(new Error(`original still in flight after ${DUPLICATE_JOIN_TIMEOUT_MS / 1000}s`)), DUPLICATE_JOIN_TIMEOUT_MS); }),
-          ]);
-          clearTimeout(joinTimer);
+          const first = await budget.run('duplicate', () => claim.promise);
           const responseTimeMs = Date.now() - startTime;
           console.log(`[HOOKS] Duplicate request from ${device_id || 'anonymous'} (${source}) — identical payload ${Math.round(claim.ageMs / 1000)}s after the first; replaying its answer (${first.decision}), Phase 1/2 skipped`);
-          // No parsing occurred on this attempt; its product remains unknown.
           audit.record('dedup_replay', { decision: first.decision, duplicate_age_ms: claim.ageMs, http_status: 200 });
-          return res.json({ ...first, response_time_ms: responseTimeMs, duplicate: true });
+          return res.json({
+            ...first, response_time_ms: responseTimeMs, duplicate: true,
+            ...(claim.ageMs >= 3000 ? { speak: false } : {}),
+          });
         } catch (joinErr) {
-          clearTimeout(joinTimer);
+          if (joinErr instanceof Phase1Timeout) throw joinErr;
           // The original failed or is hung — compute fresh (and own the key if it is free).
           console.warn(`[HOOKS] Duplicate request could not replay (${joinErr.message}) — analyzing fresh`);
           audit.record('dedup_retry');
@@ -437,6 +502,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
       }
       if (claim && !claim.hit) dedupClaim = claim;
     } catch (dedupErr) {
+      if (dedupErr instanceof Phase1Timeout) throw dedupErr;
       console.warn(`[HOOKS] Idempotency gate error (${dedupErr.message}) — analyzing normally`);
       audit.record('dedup_error');
       dedupClaim = null;
@@ -451,14 +517,6 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     // Market slug uses coarse 1-decimal buckets for geographic clustering
     const market = offerCoordinates ? `${lat.toFixed(1)}_${lng.toFixed(1)}` : null;
 
-    // 1. PRE-PARSE OCR text server-side — regex extraction of price, miles, times
-    // 2026-02-16: Deterministic, <1ms, more reliable than LLM math.
-    // LLM still gets raw text for addresses, platform, and destination quality analysis.
-    const preParsed = text ? parseOfferText(text) : null;
-    if (preParsed) {
-      console.log(`[HOOKS] 📊 Pre-parsed: $${preParsed.price || '?'} / ${preParsed.total_miles || '?'}mi = $${preParsed.per_mile || '?'}/mi (${preParsed.parse_confidence})`);
-    }
-
     // ═══════════════════════════════════════════════════════════════════════
     // PHASE 1 — SYNCHRONOUS: Fast Flash decision for Siri (<2s target)
     // 2026-02-28: Lean prompt, compressed pre-parse, minimal tokens
@@ -466,7 +524,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
 
     // Compressed pre-parse injection — single line to minimize tokens
     const preParseOneLiner = preParsed && preParsed.parse_confidence !== 'minimal'
-      ? `PRE-PARSED: $${preParsed.price ?? '?'} | ${preParsed.pickup_minutes ?? '?'}min/${preParsed.pickup_miles ?? '?'}mi pickup | ${preParsed.ride_minutes ?? '?'}min/${preParsed.ride_miles ?? '?'}mi ride | $${preParsed.per_mile ?? '?'}/mi | ${preParsed.product_type || '?'}`
+      ? `PRE-PARSED: $${preParsed.price ?? '?'} | ${preParsed.pickup_minutes ?? '?'}min/${preParsed.pickup_miles ?? '?'}mi pickup | ${preParsed.pickup_wait_minutes ?? '?'}min wait | ${preParsed.ride_minutes ?? '?'}min/${preParsed.ride_miles ?? '?'}mi ride | $${preParsed.per_mile ?? '?'}/mi | ${preParsed.product_type || '?'}`
       : '';
 
     // Build lean user message — text path gets compressed pre-parse + raw text
@@ -478,34 +536,19 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     // 2026-07-03: image is included whenever present — previously text+image
     // requests dropped the screenshot. Spec Data Priority: use BOTH Vision and OCR.
     const images = [];
-    if (image) {
-      // Strip data URL prefix if present (Siri Shortcuts may send "data:image/jpeg;base64,...")
+    const prepareImage = async () => {
+      if (!image) return;
       let imageData = image;
       let mimeType = image_type || 'image/jpeg';
-      if (typeof imageData === 'string' && imageData.startsWith('data:')) {
-        const match = imageData.match(/^data:([^;]+);base64,(.+)$/s);
-        if (match) {
-          mimeType = match[1];
-          imageData = match[2];
-        }
-      }
-      // Remove any whitespace/newlines that break base64 decoding
-      imageData = imageData.replace(/\s/g, '');
-      // 2026-08-14 (todo #43 <3s target): downscale before the model call —
-      // live payloads run 900KB-1.3MB and every byte past ~820px width is pure
-      // upload latency. Phase 2 shares this images[] closure by design: the
-      // card stays fully legible for deep extraction. Fail-open — the original
-      // proceeds on any downscale error. raw_text keeps the ORIGINAL size
-      // marker (what the device actually sent).
       const originalKB = Math.round(imageData.length / 1024);
-      const ds = await downscaleOfferImage(Buffer.from(imageData, 'base64'), mimeType);
+      const ds = await downscaleOfferImage(buffer, mimeType);
       if (ds.downscaled) {
         imageData = ds.buffer.toString('base64');
         mimeType = ds.mimeType;
       }
       images.push({ mimeType, data: imageData });
       console.log(`[HOOKS] Vision mode: ${Math.round(imageData.length / 1024)}KB base64 (${mimeType})${ds.downscaled ? ` — downscaled from ${originalKB}KB` : ''}`);
-    }
+    };
 
     // 2026-03-29: Tier-aware prompt selection — share/standard/premium (+ v3 comfort/xl)
     // 2026-07-03: share.auto_reject wired — explicitly false routes share offers
@@ -522,31 +565,6 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     const phase1SystemPrompt = text
       ? buildPhase1Prompt(tier, ruleset)
       : buildPhase1VisionPrompt(ruleset);
-
-    // Anonymous Share decisions need no enrichment. Verified drivers continue
-    // through the normal second sweep so their Coach can see the rejected offer.
-    if (tier === 'share' && !userId) {
-      const responseTimeMs = Date.now() - startTime;
-      console.log(`[HOOKS] Share tier auto-reject (${responseTimeMs}ms)`);
-      const sharePayload = {
-        success: true,
-        ...ruleReceipt,
-        analyzed_at: new Date().toISOString(),
-        // 2026-04-16: TTS line for Siri "Speak Text" — no per-mile data on share path.
-        voice: 'Reject. Share tier.',
-        notification: 'REJECT: share',
-        decision: 'REJECT',
-        response_time_ms: responseTimeMs,
-        // 2026-04-15: Phase-1 reason exposed independently from notification so Siri
-        // Shortcuts can speak decision + display reason separately. Literal 'share'
-        // because terseReason is not yet in scope on this early-return path.
-        reason: 'share',
-      };
-      dedupClaim?.settle(sharePayload);
-      audit.record('result', { decision: 'REJECT', reason_kind: 'share', product_type: preParsed?.product_type, offer_kind: preParsed?.offer_kind, platform: preParsed?.platform_hint, phase1_authoritative: true, http_status: 200 });
-      audit.record('skipped', { reason_kind: 'anonymous_share' });
-      return res.json(sharePayload);
-    }
 
     // The same arithmetic/selection boundary handles OCR, vision and mixed cards.
     // A deterministic ride rejection is final; a potential acceptance still needs
@@ -574,31 +592,25 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     }
 
     if (!phase1Result) {
+      if (image) await budget.run('resize', prepareImage);
       console.log(`[HOOKS] Phase 1: calling OFFER_ANALYZER [${tier}]${images.length ? ' [vision]' : ''}`);
-      const PHASE1_TIMEOUT_MS = 20000;
-      const phase1Controller = new AbortController();
-      let phase1Timer;
+      let timedOut = false;
       try {
-        phase1Response = await Promise.race([
-          callModel('OFFER_ANALYZER', {
-            system: phase1SystemPrompt, user: phase1UserMessage, images, signal: phase1Controller.signal,
-          }),
-          new Promise((_, reject) => {
-            phase1Timer = setTimeout(() => {
-              phase1Controller.abort();
-              reject(new Error(`Phase 1 timed out after ${PHASE1_TIMEOUT_MS / 1000}s`));
-            }, PHASE1_TIMEOUT_MS);
-          }),
-        ]);
+        phase1Response = await budget.run('model', signal => callModel('OFFER_ANALYZER', {
+          system: phase1SystemPrompt, user: phase1UserMessage, images, signal,
+        }));
       } catch (aiErr) {
-        console.warn(`[HOOKS] Phase 1 model unavailable (${aiErr.message})`);
-      } finally {
-        clearTimeout(phase1Timer);
+        timedOut = aiErr instanceof Phase1Timeout;
+        console.warn(`[HOOKS] Phase 1 model unavailable (${timedOut ? 'deadline' : 'transport error'})`);
       }
       const parsed = phase1Response?.success ? parseModelJson(phase1Response.text) : null;
       const model = parsed?.ok ? normalizePhase1Model(parsed.value) : null;
       phase1Authoritative = model !== null;
       phase1Result = adjudicate(model);
+      if (timedOut && phase1Result.decision === 'NO DATA') {
+        phase1Result.reason_kind = 'phase1_timeout';
+        phase1Result.reason = 'analysis timed out';
+      }
       if (phase1Result.reason_kind === 'judgment_unavailable') phase1Authoritative = false;
       if (!model) console.warn('[HOOKS] Phase 1 did not deliver a valid verdict; no ride acceptance without judgment checks');
     }
@@ -652,6 +664,8 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     // Certain product identities can reject before numeric validation. Their
     // categorical verdict survives bad OCR, but their money must not be spoken.
     const numericNoticesAllowed = checkSanity(phase1Result, ruleset).ok;
+    const feedback = offerFeedback(phase1Result, numericNoticesAllowed);
+    const active = phase1Result.decision_basis === 'active_time';
     // v3.1 (2026-08-17, Melody D4): optional $/hr readout — pay ÷ total minutes × 60,
     // computed here from the numbers we already trust (never asked of the model, never a
     // decider — hourly is telemetry per the 2026-08-11/14 doctrine). Rendered on the
@@ -681,9 +695,12 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
       }
       if (preParsed?.tip_included || phase1Result.tip_included === true) noticesArr.push('tip incl.');
     }
-    const notificationBase = terseReasonText
-      ? `${decisionLabel}: ${terseReasonText}`
-      : decisionLabel;
+    // Avoid repeating the legacy "$/mi miles" prefix. Keep reason unchanged for
+    // existing Shortcut clients and label active-rate decisions separately.
+    const detail = feedback.rates && !active
+      ? terseReasonText.replace(/^\$[\d.]+\s+[\d.]+mi\s*/i, '') : terseReasonText;
+    const display = [feedback.rates, active && detail ? `trip only ${detail}` : detail].filter(Boolean).join(' · ');
+    const notificationBase = display ? `${decisionLabel}: ${display}` : decisionLabel;
     const notification = noticesArr.length
       ? `${notificationBase} | ${noticesArr.join(' | ')}`
       : notificationBase;
@@ -691,17 +708,14 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
     // ══════════════════════════════════════════════════════════════
     // RESPOND TO SIRI — driver is waiting, every ms counts
     // ══════════════════════════════════════════════════════════════
-    // 2026-04-16: TTS line for Siri "Speak Text" — composes decision + spoken $/mi
-    // + miles + optional reason qualifier. Uses formatPerMileForVoice() for the dollar
-    // amount and falls back to a bare decision word when pre-parse data is unavailable.
-    let voice = decision === 'REJECT' && phase1Result.reason_kind === 'share'
-      ? 'Reject. Share tier.'
-      : decision === 'REJECT' && phase1Result.reason_kind === 'service_disabled'
-        ? 'Reject. Service not selected.'
-        : buildVoiceLine(decision, perMileValue, totalMi, terseReasonText, { delivery: isDelivery });
-    if (decision !== 'NO DATA' && phase1Result.decision_basis === 'active_time' && perMileValue != null && totalMi != null) {
-      voice = voice.replace(/\.$/, ', trip miles only.');
-    }
+    const categorical = decision === 'REJECT' && ({
+      share: 'Reject. Share tier.', service_disabled: 'Reject. Service not selected.',
+    })[phase1Result.reason_kind];
+    let voice = categorical
+      ? categorical + (feedback.spoken ? ` ${feedback.spoken}.` : '')
+      : buildVoiceLine(decision, perMileValue, totalMi, terseReasonText, {
+        delivery: isDelivery, spoken: feedback.spoken, active,
+      });
     // 2026-08-17 (Melody: "as long as ARP is in the voice, it tells me to take it and I do"):
     // the notification label keys on the `fallback` FLAG, but the spoken tail was sniffed
     // from the reason TEXT — the engine's reason says "fallback", a model-marked fallback
@@ -736,7 +750,12 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
       return respondNoData(res, startTime, dedupClaim, terseReasonText, ruleReceipt);
     }
 
+    const service = offerServiceForProduct(phase1Result.product_type, isDelivery ? 'delivery' : 'ride');
     const phase1Payload = {
+      ...feedback.fields,
+      service,
+      reason_kind: phase1Result.reason_kind ?? null,
+      ...(phase1Result.reason_kind === 'phase1_timeout' ? { timeout_stage: 'model' } : {}),
       success: true,
       ...ruleReceipt,
       analyzed_at: new Date().toISOString(),
@@ -744,7 +763,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
       notification,
       decision,
       decision_basis: phase1Result.decision_basis ?? null,
-      response_time_ms: responseTimeMs,
+      response_time_ms: Date.now() - startTime,
       // 2026-04-15: Phase-1 reason exposed independently from notification.
       // Same value embedded after the colon in `notification`, but available
       // standalone for Siri Shortcuts that speak decision + display reason
@@ -753,14 +772,21 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
       // v3: observed notices (empty unless the driver enabled them in their rules).
       notices: noticesArr,
     };
-    // An identical re-send inside the window replays this — unless the model failed and the
-    // engine had to answer, in which case the entry is dropped so the re-send gets a fresh try.
-    if (phase1Authoritative) dedupClaim?.settle(phase1Payload);
-    else dedupClaim?.fail(new Error('Phase-1 answer was degraded (model did not deliver) — not cached for replay'));
+    if (phase1Result.reason_kind !== 'phase1_timeout') budget.check('response');
+    // Current joiners share a degraded response too. A subsequent retry
+    // gets a new analysis without two simultaneous model calls on timeout.
+    dedupClaim?.settle(phase1Payload, { cache: phase1Authoritative });
     res.json(phase1Payload);
     audit.record('result', { decision, reason_kind: phase1Result.reason_kind, http_status: 200 });
 
     console.log(`[HOOKS] ⚡ Phase 1 responded in ${responseTimeMs}ms: ${decision} $${perMileValue || '?'}/mi [${effectiveTier}]`);
+
+    console.log(`[HOOKS] Phase 1 input=${text ? (image ? 'mixed' : 'text') : 'image'} service=${service ?? 'unknown'} reason=${phase1Payload.reason_kind}`);
+    // Anonymous Share decisions need no second sweep.
+    if (!userId && phase1Result.reason_kind === 'share') {
+      audit.record('skipped', { reason_kind: 'anonymous_share', http_status: 200 });
+      return;
+    }
 
     // ═══ NO DATA → no Phase 2 (2026-08-17, Melody: "if the quick one says no offer, we
     // should just not parse it — no reason to send it to the big model") ═══════════
@@ -796,6 +822,8 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
 
     (async () => {
       try {
+        // A conclusive OCR rejection doesn't need to wait for a JPEG resize.
+        if (image && !images.length) await prepareImage();
         // Build rich context for Phase 2 deep analysis
         const locationContext = offerCoordinates
           ? `\nDriver GPS: ${lat}, ${lng} (market: ${market}).`
@@ -805,6 +833,7 @@ router.post('/analyze-offer', upload.single('image'), offerHookLimiter, async (r
 PRE-PARSED DATA (server-verified):
   Price: ${preParsed.price !== null ? `$${preParsed.price.toFixed(2)}` : 'NOT DETECTED'}
   Pickup: ${preParsed.pickup_minutes !== null ? `${preParsed.pickup_minutes} min, ${preParsed.pickup_miles} mi` : 'NOT DETECTED'}
+  Pickup wait: ${preParsed.pickup_wait_minutes ?? 'not shown'}
   Ride: ${preParsed.ride_minutes !== null ? `${preParsed.ride_minutes} min, ${preParsed.ride_miles} mi` : 'NOT DETECTED'}
   Total: ${preParsed.total_miles !== null ? `${preParsed.total_miles.toFixed(1)} mi, ${preParsed.total_minutes} min` : 'NOT DETECTED'}
   $/mile: ${preParsed.per_mile !== null ? `$${preParsed.per_mile.toFixed(2)}` : 'CALCULATE'}
@@ -1373,10 +1402,19 @@ PRE-PARSED DATA (server-verified):
     })();
 
   } catch (error) {
-    audit.record('error', { reason_kind: 'analysis_error', http_status: 500 });
     const responseTimeMs = Date.now() - startTime;
     console.error(`[HOOKS] Error (${responseTimeMs}ms):`, error.message);
     dedupClaim?.fail(error); // never replay a failure — the next identical request analyzes fresh
+    if (error instanceof Phase1Timeout) {
+      audit.record('error', { reason_kind: 'phase1_timeout', decision: 'NO DATA', http_status: 200 });
+      return res.json({
+        success: false, ...ruleReceipt, decision: 'NO DATA', reason_kind: 'phase1_timeout',
+        reason: 'analysis timed out', timeout_stage: error.stage, voice: 'No data. Decide manually.',
+        notification: 'NO DATA: analysis timed out', analyzed_at: new Date().toISOString(),
+        response_time_ms: responseTimeMs, notices: [],
+      });
+    }
+    audit.record('error', { reason_kind: 'analysis_error', http_status: 500 });
     res.status(500).json({
       success: false,
       personal_rules_verified: false, ruleset_version: null,

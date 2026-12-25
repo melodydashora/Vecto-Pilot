@@ -127,7 +127,7 @@ export default function PublicConciergePage() {
         </div>
         {ready && token && context ? <AskConcierge key={`${token}:${context.lat}:${context.lng}`} token={token} lat={context.lat} lng={context.lng} timezone={context.timezone} /> : <div className="flex-1 p-8 text-center text-gray-600 dark:text-gray-300">Share your location to ask about nearby places, directions, and local events.</div>}
       </section>
-      <p className="max-w-2xl mx-auto mt-3 text-xs text-gray-500">The concierge saves its anonymous bookmark token in this browser. Your questions and location are sent when you ask for help; your chat is not attached to a driver account or restored from this bookmark. A service security reset can require a new bookmark.</p>
+      <p className="max-w-2xl mx-auto mt-3 text-xs text-slate-600 dark:text-slate-300">The concierge saves its anonymous bookmark token in this browser. Your questions and location are sent when you ask for help; your chat is not attached to a driver account or restored from this bookmark. A service security reset can require a new bookmark.</p>
       {/* 2026-09-15 (Melody): guests who drive should find the driver product from here. */}
       <p className="max-w-2xl mx-auto mt-2 text-xs text-gray-500">Drive rideshare? <Link to="/auth/sign-up" className="underline text-blue-700 dark:text-blue-300">Sign up as a driver</Link> to get the Vecto Pilot driver Coach.</p>
     </main>

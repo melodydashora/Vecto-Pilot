@@ -19,12 +19,29 @@ export function normalizeCoordinates(latitude, longitude) {
   return { lat: Object.is(lat, -0) ? 0 : lat, lng: Object.is(lng, -0) ? 0 : lng };
 }
 
+/** Text transport for a validated coordinate. Keep the full numeric value
+ * while padding short decimals, including zero, to six fractional places. */
+export function formatCoordinate(value) {
+  if (!Number.isFinite(value) || Math.abs(value) > 180) throw new RangeError('Invalid coordinate');
+  const sign = value < 0 ? '-' : '';
+  // String(number) preserves the shortest round-trip value. Only very small
+  // coordinates use exponential notation, e.g. 1.23e-7 becomes 0.000000123.
+  const [mantissa, exponent] = String(Math.abs(value)).split('e-');
+  const [whole, fraction = ''] = mantissa.split('.');
+  if (exponent) return sign + '0.' + '0'.repeat(Number(exponent) - 1) + whole + fraction;
+  return sign + whole + '.' + fraction.padEnd(6, '0');
+}
+
 /** Validate a browser position before it can start the location waterfall. */
 export function validateGpsFix(fix, nowMs = Date.now()) {
   const coords = normalizeCoordinates(fix?.latitude, fix?.longitude);
   if (!coords) return { ok: false, error: 'Location coordinates are invalid. Retry precise location.' };
-  if (typeof fix.accuracy !== 'number' || !Number.isFinite(fix.accuracy) || fix.accuracy <= 0 || fix.accuracy > GPS_MAX_ACCURACY_METERS) {
-    return { ok: false, error: 'A more precise location is needed. Enable precise location and retry when safely parked.' };
+  if (typeof fix.accuracy !== 'number' || !Number.isFinite(fix.accuracy) || fix.accuracy <= 0) {
+    return { ok: false, reason: 'accuracy', error: 'Your device didn’t report GPS accuracy.' };
+  }
+  if (fix.accuracy > GPS_MAX_ACCURACY_METERS) {
+    return { ok: false, reason: 'accuracy',
+      error: `GPS accuracy is ±${Math.ceil(fix.accuracy)} m. We need ${GPS_MAX_ACCURACY_METERS} m or better.` };
   }
   if (typeof fix.timestamp !== 'number' || !Number.isFinite(fix.timestamp) || !Number.isFinite(nowMs) || fix.timestamp > nowMs + 5_000 || nowMs - fix.timestamp > GPS_MAX_AGE_MS) {
     return { ok: false, error: 'This location fix is out of date. Retry for a fresh location.' };

@@ -1,14 +1,12 @@
 import React, { useState, useEffect, useCallback, useContext } from "react";
 import {
   MapPin,
-  Clock,
   RefreshCw,
   Car,
   CloudRain,
   Cloud,
   Sun,
   CloudSnow,
-  CheckCircle2,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -40,6 +38,8 @@ type ExtendedLocationContext = {
   lastSnapshotId?: string | null;
   runId?: string | null;
   collectionId?: string | null;
+  gpsDetected?: boolean;
+  checkingSession?: boolean;
   isLoading?: boolean;
   setOverrideCoords?: (coords: { latitude: number; longitude: number; city?: string } | null) => void;
   // Legacy nested location shape
@@ -69,7 +69,7 @@ type ExtendedLocationContext = {
  * Memoized to prevent unnecessary re-renders from parent context updates
  */
 
-const GlobalHeaderComponent: React.FC = () => {
+const GlobalHeaderComponent: React.FC<{ coach?: boolean }> = ({ coach = false }) => {
   // CRITICAL FIX Issue #3: Removed incorrect useLocation hook and used useContext for LocationContext
   const loc = useContext(LocationContext) as ExtendedLocationContext | null;
   const { toast } = useToast();
@@ -163,7 +163,10 @@ const GlobalHeaderComponent: React.FC = () => {
   // Briefing failures do not revoke a verified GPS fix. A failed location
   // refresh or permission change retains the previous observation for context.
   const locationHeld = !!locationError && !locationError.code.startsWith('briefing_');
-  const lastKnown = isLocationResolved && (locationHeld || isUpdating);
+  const lastKnown = isLocationResolved && (locationHeld || (isUpdating && !!loc?.isLoading));
+  const locationLabel = loc?.checkingSession ? 'Checking saved location…'
+    : loc?.gpsDetected ? (isUpdating ? 'Location detected · checking local conditions…' : 'Location detected')
+    : isUpdating || !locationError ? 'Finding your location…' : 'Location unavailable';
 
   // This display clock does not collect location or write snapshots.
   useEffect(() => {
@@ -250,25 +253,11 @@ const GlobalHeaderComponent: React.FC = () => {
     return "Detecting...";
   };
 
-  const getAqiIndicator = (aqi: number) => {
-    // EPA Air Quality Index colors
-    if (aqi <= 50)
-      return { emoji: "🟢", color: "text-green-300", label: "Good" };
-    if (aqi <= 100)
-      return { emoji: "🟡", color: "text-yellow-300", label: "Moderate" };
-    if (aqi <= 150)
-      return {
-        emoji: "🟠",
-        color: "text-orange-300",
-        label: "Unhealthy for Sensitive",
-      };
-    if (aqi <= 200)
-      return { emoji: "🔴", color: "text-red-300", label: "Unhealthy" };
-    if (aqi <= 300)
-      return { emoji: "🟣", color: "text-purple-300", label: "Very Unhealthy" };
-    return { emoji: "🟤", color: "text-red-500", label: "Hazardous" };
-  };
-
+  // The saved air reading uses the provider's universal index and category.
+  // An EPA color scale would give a different meaning to the same number.
+  const WeatherIcon = /rain/i.test(weather?.conditions ?? '') ? CloudRain
+    : /cloud/i.test(weather?.conditions ?? '') ? Cloud
+    : /snow/i.test(weather?.conditions ?? '') ? CloudSnow : Sun;
   // NOTE: Weather and air quality are fetched ONCE in location-context-clean.tsx
   // during enrichment and exposed via context. GlobalHeader reads from context only.
   // This prevents duplicate API calls and billing.
@@ -296,7 +285,7 @@ const GlobalHeaderComponent: React.FC = () => {
         toast({ title: "Refresh unfinished", description: "Your current results are still available. Try again when ready.", variant: "destructive" });
         return;
       }
-      toast({ title: "Location refreshed", description: "Strategy starts automatically when Briefing has usable data and your saved settings are ready." });
+      toast({ title: "Location refreshed", description: "Strategy starts automatically once Briefing and preferences are ready." });
     } catch (_err) {
       toast({
         title: "Refresh unfinished",
@@ -326,166 +315,81 @@ const GlobalHeaderComponent: React.FC = () => {
     }, 500);
   }, [toast]);
 
+  const place = isLocationResolved ? formatLocation() : locationLabel;
+  const blockedInFrame = locationError?.code === 'location_blocked_by_page' && window.self !== window.top;
   return (
-    <div className="bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow-lg">
-      {/* Main Header Row */}
-      <div className="px-4 py-3">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          {/* Branding */}
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center backdrop-blur-sm">
-              <Car className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight">
-                Vecto Pilot™
-              </h1>
-              <p className="text-sm text-white/80 font-medium">
-                Strategic Rideshare Assistant
-              </p>
-            </div>
-          </div>
-
-          {/* Time + Settings */}
-          <div className="flex items-center gap-4">
-            <div className="text-right">
-              <div
-                className="text-lg font-bold font-mono tabular-nums"
-                aria-live="off"
-                aria-hidden="true"
-              >
-                {timeString}
-              </div>
-              <div className="text-xs text-white/80 flex items-center gap-2">
-                <span>
-                  <Clock className="inline mr-1 h-3 w-3" />
-                  {/* Prioritize holiday name over day part label when available.
-                      While the GPS timezone is unresolved, dayOfWeek/dateString are
-                      empty and only the syncing label renders — never device time. */}
-                  {isHoliday && holiday ? (
-                    <span className="text-amber-300 font-semibold">
-                      {dayOfWeek ? `${dayOfWeek}, ${dateString} • ${holiday}` : holiday}
-                    </span>
-                  ) : (
-                    <>
-                      {dayOfWeek ? `${dayOfWeek}, ${dateString} • ${timeContextLabel}` : timeContextLabel}
-                    </>
-                  )}
-                </span>
-                {weather ? (
-                  <span
-                    className="flex items-center gap-1 bg-white/15 rounded-full px-2 py-0.5 transition-opacity"
-                    title={
-                      weather.description ||
-                      `${weather.conditions}, ${weather.temp}°`
-                    }
-                  >
-                    {weather.conditions.toLowerCase().includes("rain") ? (
-                      <CloudRain className="h-3.5 w-3.5" />
-                    ) : weather.conditions.toLowerCase().includes("cloud") ? (
-                      <Cloud className="h-3.5 w-3.5" />
-                    ) : weather.conditions.toLowerCase().includes("snow") ? (
-                      <CloudSnow className="h-3.5 w-3.5" />
-                    ) : (
-                      <Sun className="h-3.5 w-3.5" />
-                    )}
-                    <span className="font-semibold">
-                      {Math.round(weather.temp)}°
-                    </span>
-                  </span>
-                ) : null}
-                {airQuality ? (
-                  <span
-                    className="flex items-center gap-1 bg-white/15 rounded-full px-2 py-0.5 transition-opacity"
-                    title={`Air Quality: ${airQuality.category} (AQI ${airQuality.aqi})`}
-                  >
-                    <span>{getAqiIndicator(airQuality.aqi).emoji}</span>
-                    <span className="font-semibold text-xs">
-                      AQI {airQuality.aqi}
-                    </span>
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            {/* 2026-04-05: Hamburger menu (includes Sign Out, Settings, About, etc.) */}
-            <HamburgerMenu />
-          </div>
+    <header className="shrink-0 bg-gradient-to-r from-blue-800 to-indigo-800 text-white shadow-sm">
+      <div className="mx-auto flex min-h-14 max-w-7xl items-center gap-2 px-3 sm:gap-4 sm:px-5">
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="grid size-8 place-items-center rounded-xl bg-white/15" aria-hidden="true">
+            <Car className="size-5" />
+          </span>
+          <span className="text-base font-bold tracking-tight sm:text-lg">Vecto Pilot™</span>
+        </div>
+        <div className="ml-auto flex min-w-0 items-center justify-end gap-2 text-sm sm:gap-4">
+          {!coach && <>
+            <span className="hidden truncate text-xs text-blue-100 sm:block">
+              {dayOfWeek && `${dayOfWeek}, ${dateString} · `}{isHoliday ? holiday : timeContextLabel}
+            </span>
+            {weather && (
+              <span className="flex items-center gap-1 font-medium" title={weather.description || weather.conditions}>
+                <WeatherIcon className="size-4" aria-hidden="true" />
+                <span className="sr-only">{weather.conditions} </span>{Math.round(weather.temp)}°
+              </span>
+            )}
+            {airQuality && (
+              <span className="hidden whitespace-nowrap text-xs sm:inline" title={airQuality.category}>
+                AQI {airQuality.aqi}<span className="sr-only"> {airQuality.category}</span>
+              </span>
+            )}
+            {dayOfWeek && <time className="whitespace-nowrap font-semibold tabular-nums" title={`${dayOfWeek}, ${dateString} · ${timeContextLabel}`}>
+              {timeString.replace(/:\d\d (AM|PM)$/, ' $1')}
+            </time>}
+          </>}
+          <HamburgerMenu />
         </div>
       </div>
-
-      {locationError && <p role="alert" className="px-4 pb-2 text-sm text-white/90">{locationError.message}</p>}
-
-      {/* Location Strip */}
-      <div className="bg-black/10 backdrop-blur-sm border-t border-white/10">
-        <div className="max-w-7xl mx-auto px-4 py-2">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
-              <MapPin className="h-4 w-4 shrink-0" />
-              <span className="font-medium">{lastKnown && 'Last known location · '}{!isLocationResolved && locationHeld ? 'Location unavailable' : formatLocation()}</span>
-              {lastUpdated && Number.isFinite(lastUpdated.getTime())
-                ? <time className="text-white/80" dateTime={lastUpdated.toISOString()}>({timeAgo(lastUpdated)})</time>
-                : lastKnown && <span className="text-white/80">(time unknown)</span>}
-            </div>
-            <div className="flex items-center gap-3">
-              {/* Location Resolution Indicator - shows when coords + city are available */}
-              {!isLocationResolved || lastKnown ? (
-                <div className="flex items-center gap-1.5 text-xs text-white/70">
-                  <div className={`w-2 h-2 bg-orange-400 rounded-full${isUpdating ? ' animate-pulse' : ''}`} />
-                  <span>{isUpdating ? 'getting location...' : 'GPS unavailable'}</span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5 text-xs text-green-400 font-medium">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>location ready</span>
-                </div>
-              )}
-
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleRefreshLocation}
-                disabled={isRefreshing || !refreshGPS || isUpdating}
-                className="text-white hover:bg-white/20 p-1"
+      {/* Coach has an independent observation, clock and refresh. A MAIN
+          refresh here would also replace the driver's Briefing. */}
+      {!coach && <div className="border-t border-white/10 bg-black/10">
+        <div className="mx-auto flex min-h-11 max-w-7xl items-center gap-2 px-3 text-sm sm:px-5">
+          <MapPin className="size-4 shrink-0 text-blue-100" aria-hidden="true" />
+          <span className="min-w-0 truncate font-medium" title={place}>
+            {lastKnown && 'Last known location · '}{place}
+          </span>
+          {lastUpdated && Number.isFinite(lastUpdated.getTime())
+            ? <time className="shrink-0 text-xs text-blue-100" dateTime={lastUpdated.toISOString()}>({timeAgo(lastUpdated)})</time>
+            : lastKnown && <span className="shrink-0 text-xs text-blue-100">(time unknown)</span>}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {blockedInFrame ? <a className="inline-flex min-h-11 items-center px-2 underline" href={window.location.pathname}
+              target="_blank" rel="noopener noreferrer">Open in tab</a> : (
+              <Button variant="ghost" size="sm" onClick={handleRefreshLocation}
+                disabled={isRefreshing || !refreshGPS || isUpdating || loc?.checkingSession}
+                className="h-11 min-w-11 px-2 text-white hover:bg-white/15 hover:text-white"
                 aria-label={locationHeld ? "Retry location" : "Refresh"}
-                title={
-                  !refreshGPS
-                    ? "Location service unavailable"
-                    : isUpdating
-                      ? "Updating..."
-                      : "Refresh location, Briefing, Strategy and venues"
-                }
-                data-testid="button-refresh-location"
-              >
-                <RefreshCw
-                  className={`h-4 w-4 ${
-                    isRefreshing || isUpdating ? "animate-spin" : ""
-                  }`}
-                />
+                aria-busy={isRefreshing || isUpdating}
+                title={isUpdating ? "Refreshing" : "Refresh location, Briefing and Strategy"}
+                data-testid="button-refresh-location">
+                <RefreshCw aria-hidden="true" className={`size-4 ${isRefreshing || isUpdating ? "motion-safe:animate-spin" : ""}`} />
                 {locationHeld && <span className="ml-1">Retry</span>}
               </Button>
-
-              {/* DEV ONLY: Force fresh session button */}
-              {import.meta.env.DEV && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleForceFreshSession}
-                  className="text-white hover:bg-red-500/30 p-1 border border-white/20"
-                  aria-label="Force fresh session (clear all data)"
-                  title="DEV: Clear all localStorage and reload (simulates new user)"
-                  data-testid="button-force-fresh-session"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
+            )}
+            {import.meta.env.DEV && <Button variant="ghost" size="sm" onClick={handleForceFreshSession}
+              className="h-11 w-11 p-1 text-white hover:bg-red-500/30"
+              aria-label="Force fresh session (clear all data)" title="DEV: Clear all localStorage and reload"
+              data-testid="button-force-fresh-session">
+              <Trash2 className="size-4" />
+            </Button>}
           </div>
         </div>
-      </div>
-    </div>
+        {locationHeld && locationError && <p role="alert" className="mx-auto max-w-7xl px-3 pb-2 text-sm sm:px-5">
+          {locationError.message}
+          {locationError.code === 'location_accuracy' && window.self !== window.top &&
+            <> <a href={window.location.pathname} target="_blank" rel="noopener noreferrer" className="inline-block underline">Open in tab</a></>}
+        </p>}
+      </div>}
+    </header>
   );
 };
-
 // Memoize to prevent unnecessary re-renders when parent context updates
 export default React.memo(GlobalHeaderComponent);

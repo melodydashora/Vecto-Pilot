@@ -3,8 +3,10 @@ import { useAuth } from './auth-context';
 import { useRunSetup } from './run-setup-context';
 import { API_ROUTES } from '@/constants/apiRoutes';
 import { normalizeCoordinates } from '@shared/coordinates.js';
-import { freshPosition, withSnapshotDeadline } from '@/lib/location/fresh-position';
+import { freshPosition, LocationAccuracyError, locationBlockedByPage, withSnapshotDeadline } from '@/lib/location/fresh-position';
+import { withRequestDeadline } from '@/lib/request-deadline';
 import { handleRequestAuthFailure } from '@/lib/session-auth';
+import { hasPreparedBriefing } from '@/lib/strategy-readiness';
 
 interface LocationContextType {
   currentCoords: { latitude: number; longitude: number } | null;
@@ -26,6 +28,9 @@ interface LocationContextType {
   locationRequested?: boolean;
   contextReady?: boolean;
   collectionId?: string | null;
+  gpsDetected?: boolean;
+  checkingSession?: boolean;
+  confirmCompletedBriefing?: (snapshotId: string) => void;
   locationError?: { code: string; message: string } | null;
 }
 export const LocationContext = createContext<LocationContextType | null>(null);
@@ -54,9 +59,10 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
   const setupRef = useRef(setup);
   setupRef.current = setup;
   const collection = useRef<AbortController | null>(null);
+  const briefingWait = useRef<{ controller: AbortController; snapshotId: string; complete: () => void } | null>(null);
   const initialized = useRef<typeof scope>(null);
   const restoredContext = useRef<{ scope: typeof scope; fingerprint: string } | null>(null);
-  const attemptedSetup = useRef<typeof setup.setup>(null);
+  const attemptedSetup = useRef<{ scope: typeof scope; sourceId: string } | null>(null);
   const deniedPermission = useRef<typeof scope>(null);
   const [saved, setSaved] = useState<{ scope: typeof scope; data: LocationData }>({ scope: null, data: emptyLocation });
   const [requestedScope, setRequestedScope] = useState<typeof scope>(null);
@@ -98,19 +104,42 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
         ? { aqi: resolved.air.aqi, category: resolved.air.category } : null };
   }, [scope]);
 
+  // A complete aggregate can arrive while the preparation response is lost
+  // in transit. Release only the matching wait. The same canonical setup
+  // read below still has to confirm this owner, session and prepared source.
+  const confirmCompletedBriefing = useCallback((snapshotId: string) => {
+    const wait = briefingWait.current;
+    if (scope && scopeRef.current === scope && wait?.snapshotId === snapshotId &&
+        wait.controller === collection.current && !wait.controller.signal.aborted) wait.complete();
+  }, [scope]);
   const prepareBriefing = useCallback(async (snapshotId: string, controller: AbortController) => {
-    if (!scope) return false;
-    const response = await fetch(API_ROUTES.LOCATION.NEWS_BRIEFING, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + scope.token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ snapshotId }), signal: controller.signal,
+    if (!scope) return;
+    const transport = new AbortController();
+    const cancel = () => transport.abort();
+    controller.signal.addEventListener('abort', cancel, { once: true });
+    const completed = new Promise<void>(resolve => {
+      briefingWait.current = { controller, snapshotId, complete: resolve };
     });
-    if (scopeRef.current !== scope || collection.current !== controller || controller.signal.aborted) return false;
-    if (handleRequestAuthFailure(response.status, scope.token)) throw new Error('Your session ended. Sign in again to continue.');
-    const result = await response.json();
-    if (!response.ok || result.success !== true || result.complete !== true) {
-      throw new Error(result.message || 'Briefing could not finish. Refresh when you are ready to try again.');
+    try {
+      const response = withRequestDeadline(transport.signal, 5 * 60_000,
+        'Briefing is taking too long. Check Briefing for updates.', async signal => {
+          const result = await fetch(API_ROUTES.LOCATION.NEWS_BRIEFING, {
+            method: 'POST', headers: { Authorization: 'Bearer ' + scope.token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snapshotId }), signal,
+          });
+          if (signal.aborted || scopeRef.current !== scope || collection.current !== controller) return;
+          if (handleRequestAuthFailure(result.status, scope.token)) throw new Error('Your session ended. Sign in again to continue.');
+          const body = await result.json();
+          if (!result.ok || body.success !== true || body.complete !== true) {
+            throw new Error(body.message || 'Briefing could not finish. Retry when you’re ready.');
+          }
+        });
+      await Promise.race([response, completed]);
+    } finally {
+      if (briefingWait.current?.controller === controller) briefingWait.current = null;
+      controller.signal.removeEventListener('abort', cancel);
+      cancel();
     }
-    return true;
   }, [scope]);
 
   const refreshGPS = useCallback(async (): Promise<string | null> => {
@@ -127,10 +156,15 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     setReady({ scope, value: false });
     // Keep previously resolved context on screen during the explicit refresh.
     setSaved(previous => ({ scope, data: { ...(previous.scope === scope ? previous.data : emptyLocation),
-      isUpdating: true, isLoading: true, locationError: null } }));
+      gpsDetected: false, isUpdating: true, isLoading: true, locationError: null } }));
+    let gpsDetected = false;
+    let snapshotSaved = false;
+    let briefingFinished = false;
     try {
       const fix = await freshPosition(controller.signal);
       if (!current()) return null;
+      gpsDetected = true;
+      setSaved(previous => previous.scope === scope ? { scope, data: { ...previous.data, gpsDetected } } : previous);
       const receipt = await withSnapshotDeadline(controller.signal, async signal => {
         const response = await fetch(API_ROUTES.LOCATION.SNAPSHOT, {
           method: 'POST', headers: { Authorization: 'Bearer ' + scope.token, 'Content-Type': 'application/json' },
@@ -145,16 +179,18 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
       const { response, resolved } = receipt;
       if (!response.ok || resolved.snapshot_id !== captureId) throw new Error(resolved.message || 'Your fresh location could not be saved.');
       const confirmed = confirmedLocation(resolved);
+      snapshotSaved = true;
       setSaved({ scope, data: { ...confirmed, isUpdating: true } });
       window.dispatchEvent(new CustomEvent('vecto-snapshot-saved', { detail: { snapshotId: captureId, reason: 'context' } }));
       await prepareBriefing(captureId, controller);
+      briefingFinished = true;
       if (!current()) return null;
       // Confirm the same source in the canonical session before a header action
       // can admit Strategy. Failed readback leaves generation held.
       const canonical = await setupRef.current.reload();
       if (!current()) return null;
       if (!canonical || canonical.sessionId !== (scope.sessionId ?? resolved.sessionId) ||
-          canonical.currentContextPending || !canonical.currentSnapshot?.ready || canonical.currentSnapshot.sourceExpired || !canonical.currentSnapshot.briefingReady ||
+          canonical.currentContextPending || !hasPreparedBriefing(canonical.currentSnapshot) ||
           canonical.currentSnapshot.user_id !== scope.ownerId || canonical.currentSnapshot.sessionId !== canonical.sessionId ||
           (canonical.currentSnapshot.snapshot_id !== captureId && canonical.currentSnapshot.sourceSnapshotId !== captureId)) {
         throw new Error('Refreshed context could not be confirmed. Review it before starting Strategy.');
@@ -164,9 +200,14 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
       return captureId;
     } catch (error) {
       if (!current()) return null;
-      const message = error instanceof Error ? error.message : 'Fresh location is unavailable.';
+      const code = locationBlockedByPage() ? 'location_blocked_by_page'
+        : error instanceof LocationAccuracyError ? 'location_accuracy'
+        : snapshotSaved && !briefingFinished ? 'briefing_preparation_failed' : 'context_preparation_failed';
+      const message = error instanceof Error && error.name !== 'SyntaxError' && error.name !== 'TypeError'
+        ? error.message : snapshotSaved ? 'Briefing could not be confirmed. Check your connection.'
+        : gpsDetected ? 'Location details could not be saved. Check your connection.' : 'Fresh location is unavailable.';
       setSaved(previous => ({ scope, data: { ...(previous.scope === scope ? previous.data : emptyLocation),
-        isUpdating: false, isLoading: false, locationError: { code: 'context_preparation_failed', message } } }));
+        gpsDetected, isUpdating: false, isLoading: false, locationError: { code, message } } }));
       return null;
     } finally { if (collection.current === controller) collection.current = null; }
   }, [scope, confirmedLocation, prepareBriefing]);
@@ -185,7 +226,8 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
         setRequestedScope(scope);
         setSaved({ scope, data: { ...emptyLocation, currentLocationString: 'Previous refresh unfinished',
           locationError: { code: 'context_preparation_unfinished', message: 'Your previous refresh did not finish. Use Refresh when you’re ready to try again.' } } });
-      } else if (firstContext) void refreshGPS();
+      } else if (firstContext && deniedPermission.current !== scope) void refreshGPS();
+      else if (deniedPermission.current === scope) setRequestedScope(scope);
       else {
         setSaved(previous => ({ scope, data: { ...(previous.scope === scope ? previous.data : emptyLocation),
           locationError: { code: 'context_incomplete', message: 'Saved context is unavailable. Use Refresh when you’re ready.' } } }));
@@ -199,10 +241,13 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
       setSaved({ scope, data: confirmed });
       setRequestedScope(scope);
       const permissionDenied = deniedPermission.current === scope;
-      setReady({ scope, value: !permissionDenied && !!confirmed.timeZone && !snapshot.sourceExpired && !setup.setup.currentContextPending && snapshot.ready === true && snapshot.briefingReady === true });
-      if (permissionDenied || !confirmed.timeZone || snapshot.sourceExpired || setup.setup.currentContextPending || !snapshot.ready || !snapshot.briefingReady) setSaved({ scope, data: { ...confirmed,
+      const usable = !permissionDenied && !!confirmed.timeZone && !setup.setup.currentContextPending && hasPreparedBriefing(snapshot);
+      setReady({ scope, value: usable });
+      if (!usable) setSaved({ scope, data: { ...confirmed,
         locationError: permissionDenied
-          ? { code: 'location_permission_denied', message: 'Location permission was denied. Enable location, then use Refresh when ready.' }
+          ? locationBlockedByPage()
+            ? { code: 'location_blocked_by_page', message: 'This page blocks location. Open the app in its own tab.' }
+            : { code: 'location_permission_denied', message: 'Allow location for this site, then retry.' }
           : !confirmed.timeZone
           ? { code: 'context_incomplete', message: 'Saved location has no verified timezone. Use Refresh when you’re ready.' }
           : setup.setup.currentContextPending
@@ -211,7 +256,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
           ? { code: 'context_incomplete', message: 'Saved context is incomplete. Use Refresh when you’re ready.' }
           : snapshot.sourceExpired
           ? { code: 'context_expired', message: 'Saved conditions have expired. Refresh location for a current Briefing.' }
-          : snapshot.briefingStatus === 'pending'
+          : !snapshot.briefingFailed && snapshot.briefingStatus === 'pending'
           ? { code: 'briefing_pending', message: 'Briefing is still collecting data. Verified results appear as they arrive.' }
           : { code: 'briefing_incomplete', message: 'Briefing is incomplete. You can view the collected data or open Coach.' } } });
     } catch (error) {
@@ -236,7 +281,8 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     const revoked = () => {
       if (permission?.state === 'denied') {
         deniedPermission.current = scope;
-        holdContext('location_permission_denied', 'Location permission was denied. Enable location, then use Refresh when ready.');
+        if (locationBlockedByPage()) holdContext('location_blocked_by_page', 'This page blocks location. Open the app in its own tab.');
+        else holdContext('location_permission_denied', 'Allow location for this site, then retry.');
       } else if (deniedPermission.current === scope) deniedPermission.current = null;
     };
     const ownershipError = (event: Event) => {
@@ -281,11 +327,11 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     const source = canonical?.currentSnapshot;
     if (!scope || !source || ready.scope !== scope || !ready.value || deniedPermission.current === scope ||
         data.isUpdating || data.locationError || !setup.canContinue || setup.error || setup.reviewOpen ||
-        canonical.currentContextPending || !source.ready || !source.briefingReady ||
+        canonical.currentContextPending || !hasPreparedBriefing(source) ||
         source.snapshot_id !== data.lastSnapshotId || source.sourceSnapshotId !== source.snapshot_id ||
         canonical.currentRun?.sourceSnapshotId === source.snapshot_id || canonical.currentRun?.snapshotId === source.snapshot_id ||
-        attemptedSetup.current === canonical) return;
-    attemptedSetup.current = canonical;
+        (attemptedSetup.current?.scope === scope && attemptedSetup.current.sourceId === source.snapshot_id)) return;
+    attemptedSetup.current = { scope, sourceId: source.snapshot_id };
     void setup.continueWithSavedPreferences(source.snapshot_id, true);
   }, [scope, ready, data, setup]);
 
@@ -294,9 +340,11 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     // Current GPS cannot be replaced with an unverified city or home address.
     setupRef.current.reviewSetup();
   }, []);
-  const value = useMemo(() => ({ ...data, refreshGPS, setOverrideCoords, runId: setup.run?.runId ?? null,
+  const value = useMemo(() => ({ ...data, refreshGPS, setOverrideCoords, confirmCompletedBriefing,
+    checkingSession: !setup.setup && setup.loading, runId: setup.run?.runId ?? null,
     locationRequested: !!scope && requestedScope === scope, contextReady: ready.scope === scope && ready.value,
     collectionId: capture.scope === scope ? capture.id : null }),
-    [data, refreshGPS, setOverrideCoords, setup.run?.runId, scope, requestedScope, ready, capture]);
+    [data, refreshGPS, setOverrideCoords, confirmCompletedBriefing, setup.setup, setup.loading, setup.run?.runId,
+      scope, requestedScope, ready, capture]);
   return <LocationContext.Provider value={value}>{children}</LocationContext.Provider>;
 }

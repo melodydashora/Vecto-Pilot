@@ -243,6 +243,9 @@ All standard security headers enabled via Helmet middleware.
 **File:** `server/middleware/bot-blocker.js`
 
 Runs first in middleware chain. Blocks known bot user-agents and suspicious request patterns.
+Automated GET and HEAD requests at the exact root receive a non-cacheable readiness
+response after security middleware. Missing client output returns 503. A browser
+gets the ordinary app shell. This exception grants no access to API routes.
 
 ---
 
