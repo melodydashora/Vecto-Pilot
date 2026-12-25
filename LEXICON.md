@@ -59,6 +59,8 @@ historical evidence as dated history rather than rewriting past receipts.
 | **vehicle eligibility** | Work the vehicle can support. It does not establish the driver's selections. | [Preferences](docs/architecture/USER_PREFERENCES.md), [driver services](shared/driver-services.js). |
 | **ruleset / rule tier** | Saved analysis policy / an economic evaluation group within that policy. Product identity, selected service and rule tier are related but separate. | [Ruleset store](server/lib/offers/ruleset-store.js), [rules engine](server/lib/offers/rules-engine.js). |
 | **pickup leg / ride leg** | Travel to pickup / travel for the offered trip. Their estimates remain separate; complete totals include both. | `pickup_miles`, `pickup_minutes`, `ride_miles`, `ride_minutes`; current totals use miles/minutes. |
+| **pickup wait** | The card's estimated wait at pickup. Full-ride time counts it once in addition to both travel legs. Missing wait remains null. | `pickup_wait_minutes` in extraction and the quick response. |
+| **full-ride rates** | Offered pay divided by total minutes including displayed wait, or by pickup plus trip miles. Active-time decision metrics remain separate. | `per_minute`, `per_mile` |
 | **driver location / pickup / dropoff** | Where the driver was observed / offered pickup location / offered destination. | Distinct driver/pickup/dropoff fields in [schema](shared/schema.js). |
 | **capture / analysis / outcome** | The source observation / the feature's interpretation / the driver's separately recorded action. | Capture input, `offer_intelligence`, `offer_outcomes`; neither disappearance nor notification removal establishes an outcome. |
 

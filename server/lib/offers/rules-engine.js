@@ -367,7 +367,7 @@ export function checkSanity(raw, ruleset = DEFAULT_RULESET) {
 
   // A negative money field is never "not read" — it is a broken extraction.
   for (const [label, v] of [['price', price], ['miles', miles], ['minutes', minutes],
-    ...['pickup_miles', 'pickup_minutes', 'ride_miles', 'ride_minutes'].map(key => [key, toFiniteNumber(raw?.[key])])]) {
+    ...['pickup_miles', 'pickup_minutes', 'pickup_wait_minutes', 'ride_miles', 'ride_minutes'].map(key => [key, toFiniteNumber(raw?.[key])])]) {
     if (v != null && v < 0) problems.push(`${label} ${v} is negative`);
   }
 
@@ -465,6 +465,9 @@ export function evaluateDeterministic(tier, raw, ruleset = DEFAULT_RULESET, cont
 
   // v3.2 delivery lane — its own two-floor block; ride gates below do not apply.
   if (tier === 'delivery') return evaluateDelivery(raw, ruleset);
+  if (raw.duration_unknown || raw.pickup_wait_invalid || raw.ride_minutes === 0 || raw.ride_miles === 0) {
+    return { decision: 'NO DATA', reasonKind: 'incomplete_ride', perMile: sane.perMile, perMinute: null, totalMin: null };
+  }
 
   const eff = resolveScopedRuleset(ruleset, context);
   const { perMile, perMinute, totalMin, miles } = deriveEffectiveMetrics(raw, eff.basis);
@@ -749,7 +752,10 @@ function noticesLine(eff) {
  * @param {"share"|"standard"|"premium"|"comfort"|"xl"} tier
  */
 function phase1ExtractionContract() {
-  return 'Extract pickup and trip miles/minutes separately. total_miles and total_minutes always include both legs, even when the decision basis is active time. Missing/unreadable fields are null, never invented zero. rating is the visible rider rating or null. Identify the product. If no offer or any field required by an enabled numeric gate cannot be read (including the rider rating when its floor is above zero), decision is "NO DATA". judgment_reject: for a non-numeric REJECT name the observed gate ("avoid:<configured label>", "safety", "verified_missing", "stops", "round_trip", "share"); otherwise "". Evaluate enabled judgment gates before accepting; the server recomputes arithmetic.';
+  return `Use one offer from text or a complete phone card. Ignore CarPlay, gallery thumbnails and unrelated screens. Never guess from fare or map or combine cards.
+Copy product (omit Exclusive badge, never infer from Uber alone) and rider rating. Extract pickup and trip miles/minutes separately. Full totals include both legs even on active basis. Rides: add displayed pickup wait once to total_minutes, never either leg (<1 wait = 1, absent null).
+Missing/unreadable fields are null, never invented zero. NO DATA if ambiguous, no offer, <1 min or zero-mile trip, or missing any enabled numeric gate field (including rating if floor>0).
+judgment_reject: for a non-numeric REJECT name the observed gate ("avoid:<configured label>", "safety", "verified_missing", "stops", "round_trip", "share"); otherwise "". Evaluate enabled judgment gates before accepting; the server recomputes arithmetic.`;
 }
 
 export function buildPhase1Prompt(tier, ruleset = DEFAULT_RULESET, context = {}) {
@@ -786,7 +792,7 @@ REJECT. Share rides always rejected.
   // Math line reflects the configured basis.
   const mathLine = active
     ? 'Math: per_mile=price/ride_mi. per_min=price/ride_min. Use ACTIVE time (ride only, exclude pickup).'
-    : 'Math: total_miles=pickup_mi+ride_mi. total_min=pickup_min+ride_min. per_mile=price/total_miles.';
+    : 'Math: total_miles=pickup_mi+ride_mi. total_min=pickup_min+ride_min+pickup_wait_minutes. per_mile=price/total_miles.';
 
   const tierLine = tier === 'premium'
     ? 'PREMIUM ride (Comfort/VIP/XL/Black). Higher floor, more time allowed.\n'
@@ -808,7 +814,7 @@ REJECT. Share rides always rejected.
     ? 'reason: terse. "$1.14 8.3mi" or "$0.78 14.0mi low". No sentences.'
     : 'reason: terse. "$1.21 13.7mi" or "$1.05 18mi low". No sentences.';
 
-  const jsonTemplate = `{"price":null,"total_miles":null,"total_minutes":null,"pickup_miles":null,"pickup_minutes":null,"ride_miles":null,"ride_minutes":null,"product":"","rating":null${templateExtras(eff)},"judgment_reject":"","decision":"NO DATA","reason":"no data"}`;
+  const jsonTemplate = `{"price":null,"total_miles":null,"total_minutes":null,"pickup_miles":null,"pickup_minutes":null,"pickup_wait_minutes":null,"ride_miles":null,"ride_minutes":null,"product":"","rating":null${templateExtras(eff)},"judgment_reject":"","decision":"NO DATA","reason":"no data"}`;
 
   return `Raw JSON only. No markdown/backticks.
 
@@ -836,7 +842,7 @@ export function buildPhase1VisionPrompt(ruleset = DEFAULT_RULESET, context = {})
 
   const mathLine = active
     ? 'Math: per_mile=price/ride_mi. per_min=price/ride_min. Use ACTIVE time (ride only, exclude pickup).'
-    : 'Math: total_miles=pickup_mi+ride_mi. total_min=pickup_min+ride_min. per_mile=price/total_miles.';
+    : 'Math: total_miles=pickup_mi+ride_mi. total_min=pickup_min+ride_min+pickup_wait_minutes. per_mile=price/total_miles.';
 
   // Global gates = the standard render minus tier-specific lines. The ARP
   // fallback ACCEPT is excluded here and re-appended AFTER the tier ladders —
@@ -896,7 +902,7 @@ export function buildPhase1VisionPrompt(ruleset = DEFAULT_RULESET, context = {})
   // extracts (arithmetic authority — the model's own $/mi wobbled across the floor on
   // live cards). judgment_reject lets the server tell a judgment REJECT (avoid area,
   // road safety, missing Verified, stops, round trip) from an arithmetic one.
-  const jsonTemplate = `{"price":null,"total_miles":null,"total_minutes":null,"pickup_miles":null,"pickup_minutes":null,"ride_miles":null,"ride_minutes":null,"product":"","rating":null${templateExtras(eff)}${deliveryTemplate},"judgment_reject":"","decision":"NO DATA","reason":"no data"}`;
+  const jsonTemplate = `{"price":null,"total_miles":null,"total_minutes":null,"pickup_miles":null,"pickup_minutes":null,"pickup_wait_minutes":null,"ride_miles":null,"ride_minutes":null,"product":"","rating":null${templateExtras(eff)}${deliveryTemplate},"judgment_reject":"","decision":"NO DATA","reason":"no data"}`;
 
   const shareLine = ruleset.share?.auto_reject !== false
     ? 'Share/pool rides (Uber Share, Lyft Shared): REJECT always.'
@@ -906,7 +912,7 @@ export function buildPhase1VisionPrompt(ruleset = DEFAULT_RULESET, context = {})
 
 ${mathLine}
 
-Read the screenshot. Identify the product (put it in "product"), pick its tier below, apply gates then that tier's rules (first match wins).
+Use the visible product to pick a tier. Apply gates then tier rules (first match wins).
 ${shareLine}
 
 Gates (all tiers):
@@ -959,11 +965,12 @@ export function buildPhase2Prompt(ruleset = DEFAULT_RULESET, context = {}) {
 
   return `You are a rideshare offer analyst. The driver's GPS may be provided below.
 Provide DEEP analysis with FULL extraction of everything visible. Return ONLY valid JSON.
+For rides, extract displayed pickup wait separately (<1 wait = 1, absent null). Count it once in full time, never either leg.
 
 {
   "parsed_data": {
     "price": number, "miles": number, "pickup_minutes": number, "pickup_miles": number|null,
-    "ride_minutes": number, "ride_miles": number|null,
+    "pickup_wait_minutes": number|null, "ride_minutes": number, "ride_miles": number|null,
     "pickup": "full pickup address/intersection as shown", "dropoff": "full destination address/intersection as shown",
     "platform": "uber"|"lyft"|"unknown", "surge": number|null, "per_mile": number,
     "rider_rating": number|null, "verified": boolean|null, "product_type": string|null,

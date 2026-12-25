@@ -75,7 +75,7 @@ export function createRequestDedup({ ttlMs = DEFAULT_DEDUP_TTL_MS, maxEntries = 
   return {
     /**
      * @param {string} key
-     * @returns {{hit: true, promise: Promise<any>, ageMs: number} | {hit: false, settle: (payload:any)=>void, fail: (err:any)=>void}}
+     * @returns {{hit: true, promise: Promise<any>, ageMs: number} | {hit: false, settle: (payload:any, options?:{cache?:boolean})=>void, fail: (err:any)=>void}}
      */
     claim(key) {
       sweep();
@@ -90,9 +90,10 @@ export function createRequestDedup({ ttlMs = DEFAULT_DEDUP_TTL_MS, maxEntries = 
       entries.set(key, entry);
       return {
         hit: false,
-        settle(payload) {
+        settle(payload, { cache = true } = {}) {
           if (entry.settled) return;
           entry.settled = true;
+          if (!cache && entries.get(key) === entry) entries.delete(key);
           entry.resolve(payload);
         },
         fail(err) {

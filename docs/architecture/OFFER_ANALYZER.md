@@ -24,7 +24,7 @@ verification receipts in this document.
 The Offer Analyzer reduces the arithmetic and screen-reading a driver must do during a short
 ride-offer window. It reads the offer, applies the current owner’s rules and speaks a
 short decision. Pickup travel is work: full-ride calculations include both pickup and
-passenger legs. The driver’s home is not the pickup origin.
+passenger legs and the displayed pickup wait. The driver’s home is not the pickup origin.
 
 Keep these distinctions:
 
@@ -138,6 +138,20 @@ receipt, a matching ACCEPT/REJECT voice prefix and an `analyzed_at` no older tha
 seconds (with at most 5 seconds future skew). Otherwise it produces a manual-decision
 message. Replays retain the original analysis timestamp.
 
+For a readable ride, `per_minute` uses offered pay divided by pickup travel, displayed
+pickup wait and passenger travel in minutes. `per_mile` uses pickup plus passenger
+miles. Both are returned numerically and rendered on ACCEPT and REJECT, including
+categorical rejections when the numbers are trustworthy. The response also exposes
+`pickup_wait_minutes`, `total_minutes`, `total_miles`, `service` and `reason_kind`.
+Missing wait stays null and adds nothing. A displayed wait under one minute adds one
+minute. A zero-mile or sub-minute passenger leg is insufficient for a reliable ride
+calculation. Conflicts and implausible figures suppress rates. No future tips are
+assumed. Delivery retains its separate displayed-total and tip contract.
+
+Only the phone frame of an unambiguous same-trigger Siri pair proceeds. Screen
+filtering precedes replay. `speak: false` requests silence for skipped captures and
+replays at least three seconds old. See the [iPhone guide](SIRI_SHORTCUT_ANALYZE.md).
+
 ### 4.4 Companion hook endpoints (token required)
 
 | Method/path after `/api/hooks` | Purpose |
@@ -159,24 +173,26 @@ all modalities converge on [adjudicatePhase1()](../../server/lib/offers/phase1-d
 |---|---|---|
 | 1. Parse transport | Hook middleware + `normalizeOfferBody()` | Raw bytes use query metadata; multipart binds `image`; JSON/form fields use aliases. Missing text/image returns 400. Malformed supplied coordinate pair returns 400/manual-decision response. |
 | 2. Resolve owner | `resolveRuleset()` | Token → owner config/version/hash plus selected-services list. Unknown token or invalid/failed personal-rule resolution returns NO DATA before paid analysis. No token retains marked anonymous defaults. |
-| 3. Deduplicate | `requestFingerprint()` / `requestDedup.claim()` | Identity + rules hash + selected-services serialization + text/image fingerprint. A hit replays/joins original response; no second Phase 1/2. Failed join can analyze fresh; a gate error does not prevent normal analysis. |
-| 4. Extract OCR | `parseOfferText()` | Fare, recognized product, observed legs/totals and confidence. Partial OCR is not a complete trip. Raw text also goes to the model when needed. |
+| 3. Extract OCR and check capture | `parseOfferText()`, `classifyOfferCapture()` | Fare, recognized product, observed legs/totals and confidence. Partial OCR is not a complete trip. Raw text also goes to the model when needed. |
+| 4. Deduplicate | `requestFingerprint()` / `requestDedup.claim()` | Identity + rules hash + selected-services serialization + text/image fingerprint. A hit replays/joins original response; no second Phase 1/2. Failed join can analyze fresh; a gate error does not prevent normal analysis. |
 | 5. Prepare images | `downscaleOfferImage()` | Both OCR and screenshot are retained when both arrive. Strip data URL/whitespace; large images resize to width 820/JPEG quality 80 without enlargement. Below 250 KiB skips conversion; decode failure retains original image. |
 | 6. Select prompt | `classifyTier()`, `buildPhase1Prompt()` / `buildPhase1VisionPrompt()` | Text uses recognized tier; image-only uses multi-tier extraction. Delivery must have delivery card shape; the word in a street/restaurant name alone does not establish delivery. |
-| 7. Anonymous Share | Hook early return | Auto-rejecting Share without owner returns “Reject. Share tier.” and stops. Tokened Share continues through the normal response/enrichment path so it can reach the owner’s history. Share opt-out uses standard economics. |
+| 7. Anonymous Share | Common response | An anonymous Share rejection adds trusted rates when available and skips enrichment. Tokened Share continues through the normal response/enrichment path so it can reach the owner’s history. Share opt-out uses standard economics. |
 | 8. Probe common evaluator without model | `adjudicatePhase1({preParsed, model:null,…})` | Supplies normalized evidence, service gate, sanity and numeric result. It cannot produce a ride acceptance without judgment checks. |
 | 9. Early final branches | Hook `earlyFinal` | Finalize Share, known disabled service, implausible extraction, disabled delivery, a complete text-delivery parse, or a complete text parse with numeric REJECT. These use the common evaluator and skip Phase 1 model cost. Incomplete delivery OCR continues to the model with any supplied screenshot; missing numbers cannot produce a deterministic acceptance. Enabled observed text notices are attached to early text rejections; categorical Share/service rejections suppress numeric/hourly notices when sanity fails. |
-| 10. Remaining cases call model | `callModel('OFFER_ANALYZER', …)` | Same saved rules prompt + raw text/preparse and images. The 20 s deadline aborts the request; timer is cleared. Returned JSON goes through syntax parsing and strict object/decision normalization. |
+| 10. Remaining cases call model | `callModel('OFFER_ANALYZER', …)` | Same saved rules prompt + raw text/preparse and images. The shared Phase 1 deadline aborts the model request. Returned JSON goes through syntax parsing and strict object/decision normalization. |
 | 11. Reconcile every model/failure result | `parseModelJson()` → `normalizePhase1Model()` → `adjudicatePhase1()` | A malformed/failed/timed-out model becomes null evidence, not a successful judgment pass. Arithmetic/service policy is reapplied to text, image and mixed input; exact order below. |
 | 12. Build driver response | `terseReason()`, `buildVoiceLine()` | Derive reason, notification and voice from the same adjudicated decision/rate. Active-time voice says “trip miles only”; Share/disabled-service rejections need no invented rate. ARP, requested notices, delivery hourly/tip disclosures retain their distinct meanings. |
 | 13. Speech consistency guard | Hook / `respondNoData()` | If numeric ACCEPT/REJECT would speak NO DATA, return NO DATA and stop. Never claim a verdict the speech cannot support. |
 | 14. Settle/reply | `phase1Payload` + dedup claim | Return decision, matching voice/notification, reason/notices, personal-rule and service-selection provenance, basis/version, original `analyzed_at` and response timing. Valid-model/deterministic results can be replayed; degraded model outcomes are not cached as authoritative. |
 | 15. Decide enrichment eligibility | Hook post-response guard | Ordinary NO DATA stops. Tokened implausible or conflicting-extraction captures and nonauthoritative vision failures may continue; ACCEPT/REJECT normally continue. Earlier validation/unrenderable/anonymous-Share returns already ended their path. |
 
-The 20 s model deadline is a failure bound, not the less-than-three-second product target
-or an end-to-end request guarantee. Text/image preparation, DB resolution and phone
-capture/upload/speech are separate costs. There is no automatic acceptance of a ride
-in Uber/Lyft; this response is advice to the driver.
+The server budgets 2,700 ms from the start of the parsed hook handler for rule
+resolution, capture checks, duplicate joining, image preparation and the fast model.
+A conclusive OCR rejection defers resizing until enrichment. Timeouts return manual
+NO DATA with `reason_kind=phase1_timeout` and `timeout_stage`. A timed-out model
+cannot authorize a ride. The deadline bounds asynchronous waits. Uploads, event-loop
+stalls, mobile OCR, network delays and speech can still exceed three seconds.
 
 ### 5.2 Common decision boundary, in execution order
 
@@ -185,7 +201,7 @@ in Uber/Lyft; this response is advice to the driver.
 | Model normalization | `normalizePhase1Model()` accepts an object with decision exactly ACCEPT/REJECT/NO DATA. Arrays, primitives and unknown verdicts are invalid; money-like numeric strings are coerced without silently repairing decimal placement. Rating outside (0,5] becomes missing. Server-owned fields are not copied from the model. |
 | Merge extraction | `mergePhase1Extraction()` records observed OCR/model fare and complete-leg differences before choosing an audit bundle; partial OCR legs do not replace model totals. Without a source conflict, OCR fare/complete legs can supply evidence and totals/rates are recomputed. `per_mile`/`per_minute` here always mean full ride. |
 | Product conflict | Two known disagreeing service identities, or Share versus non-Share identity, yield NO DATA. Canonical product/service/economic routing comes from `shared/driver-services.js`. |
-| Concrete extraction conflict | Compare fare whenever both OCR/model values are concrete. Compare `pickup_miles`, `pickup_minutes`, `ride_miles`, `ride_minutes` only for a full OCR parse with both values present. Any differing primitive value → `NO DATA`, `reason_kind:extraction_conflict`; no source is guessed to be correct. Aggregate total/rate differences are recomputed arithmetic, not this conflict class. |
+| Concrete extraction conflict | Compare fare whenever both OCR/model values are concrete. Compare displayed wait when both sources supply it. Compare `pickup_miles`, `pickup_minutes`, `ride_miles`, `ride_minutes` only for a full OCR parse with both values present. Any differing primitive value → `NO DATA`, `reason_kind:extraction_conflict`; no source is guessed to be correct. Aggregate total/rate differences are recomputed arithmetic, not this conflict class. |
 | Selected service | Explicit list + unknown product → NO DATA; known excluded service → REJECT. Null legacy list does not invent selections or new exclusions; `selection_verified:false` remains visible. |
 | Share | Enabled Share auto-reject → REJECT before arithmetic. With it off, standard economics apply. |
 | Sanity | `checkSanity()` applies impossible-price/rate/missing-cents checks. A breach → NO DATA with implausible evidence; no guessed decimal. |
@@ -626,7 +642,7 @@ October 12, 2026, Melody restored both Offer Analyzer roles to
 inputs share that exact pin. Both phases explicitly use `LOW` thinking: it is the
 lowest supported 3.8 level, and it preserves the existing Gemini deep-analysis
 setting. The immediate/deep token caps remain 1,024/2,048, with the hook's
-20-second/45-second deadlines. `MINIMAL` is unsupported on this model.
+shared 2.7-second Phase 1 budget and separate 45-second deep deadline. `MINIMAL` is unsupported on this model.
 [Google's model guide](https://ai.google.dev/gemini-api/docs/latest-model)
 
 The adapter sends native JSON mode for these ungrounded prompts, omits deprecated
@@ -650,8 +666,8 @@ These are implementation settings, not measured latency guarantees.
 | Hook bodies/file part | 5 MiB; middleware/multer | Before model preparation; resizing cannot undo upload time. |
 | Hook rate limiter | 20/minute; `offerHookLimiter` | Identity/IP-keyed request limiting, not a completion guarantee. |
 | Rule/service resolution | Authoritative DB read per tokened request; `ruleset-store.js` | No process-cache delay for committed saves or token rotation. In-flight analyses retain their captured rules receipt. Read failure stays unavailable. |
-| Request dedup cache | 60 s, maximum 500 entries; `request-dedup.js` | Same fingerprint shares original response; waiter ceiling 30 s. Selected services are part of the fingerprint. |
-| Phase 1 model deadline | 20 s; hook | Abort model request and clear timer; not a total request deadline or the 3 s goal. |
+| Request dedup cache | 60 s, maximum 500 entries; `request-dedup.js` | Same fingerprint shares original response; joiners use their remaining Phase 1 budget. Selected services are part of the fingerprint. |
+| Phase 1 budget | 2.7 seconds from hook handler entry | Abort the model request at the shared deadline. A stalled provider cannot force a second wait. |
 | Phase 2 model deadline | 45 s; hook | Abort deep request; fallback evidence may still attempt storage. |
 | Google requests | 8 s each; hook | Separate deadlines for geocode/Places/timezone; no single outer Phase 2 deadline. |
 | Geocode/Places memos | 10 minutes, 500 entries each | Successful results only; key includes address and anchor rounded to 2 decimal degrees. This approximate key is not position accuracy. |

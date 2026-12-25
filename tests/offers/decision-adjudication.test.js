@@ -5,6 +5,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { migrateRuleset } from '../../server/lib/offers/rules-engine.js';
 
 let ruleset;
+let rulesDelay;
 let selectedServices;
 let reply;
 let storeExpected;
@@ -30,8 +31,10 @@ const places = jest.fn(forbidden);
 const timezone = jest.fn(forbidden);
 jest.unstable_mockModule('../../server/db/drizzle.js', () => ({ db: { execute, transaction } }));
 jest.unstable_mockModule('../../server/lib/offers/ruleset-store.js', () => ({
-  resolveRuleset: async () => ({ ruleset, userId: 'fixture-driver', version: 2, hash: String(requestId),
-    status: 'saved', selectedServices }),
+  resolveRuleset: async () => {
+    await rulesDelay;
+    return { ruleset, userId: 'fixture-driver', version: 2, hash: String(requestId), status: 'saved', selectedServices };
+  },
 }));
 jest.unstable_mockModule('../../server/lib/ai/adapters/index.js', () => ({ callModel: model }));
 jest.unstable_mockModule('../../server/lib/offers/downscale-offer-image.js', () => ({
@@ -56,6 +59,7 @@ const finishBackground = async () => { for (let i = 0; i < 8; i++) await new Pro
 
 beforeEach(() => {
   requestId++;
+  rulesDelay = null;
   ruleset = migrateRuleset(null);
   selectedServices = null;
   storeExpected = false;
@@ -126,12 +130,14 @@ test('Places provider failures remain retryable and successful structured result
   expect(stored[0].pickup_lat).toBeNull();
   expect(console.warn).toHaveBeenCalledWith('[HOOKS] Pickup unresolved: Places provider request failed');
   requestId++;
+  rulesDelay = null;
   await analyze({ image: 'ZmFrZQ==' });
   await finishBackground();
   expect(places).toHaveBeenCalledTimes(2);
   expect(stored).toHaveLength(2);
   expect(stored[1]).toMatchObject({ pickup_lat: 33.1001, pickup_lng: -96.8001 });
   requestId++;
+  rulesDelay = null;
   await analyze({ image: 'ZmFrZQ==' });
   await finishBackground();
   expect(places).toHaveBeenCalledTimes(2);
@@ -421,11 +427,12 @@ test('legacy null selection is explicitly unverified, without inventing eligible
   expect((await analyze({ text: completeText })).body).toMatchObject({ decision: 'ACCEPT', selection_verified: false });
 });
 
-test.each([['OFFER_ANALYZER', 20000], ['OFFER_ANALYZER_DEEP', 45000]])('%s deadline aborts its model transport', async (timedRole, deadline) => {
+test.each([['OFFER_ANALYZER', 2700], ['OFFER_ANALYZER_DEEP', 45000]])('%s deadline aborts its model transport', async (timedRole, deadline) => {
   const realSetTimeout = global.setTimeout;
   let signal;
+  const matches = ms => timedRole === 'OFFER_ANALYZER' ? ms > 0 && ms <= deadline : ms === deadline;
   jest.spyOn(global, 'setTimeout').mockImplementation((callback, ms, ...args) =>
-    realSetTimeout(callback, ms === deadline ? 1 : ms, ...args));
+    realSetTimeout(callback, matches(ms) ? 1 : ms, ...args));
   model.mockImplementation(async (role, params) => {
     if (role !== timedRole) return role === 'OFFER_ANALYZER' ? reply : { success: false, error: 'Synthetic deep failure' };
     signal = params.signal;
@@ -435,5 +442,90 @@ test.each([['OFFER_ANALYZER', 20000], ['OFFER_ANALYZER_DEEP', 45000]])('%s deadl
   expect(response.body.decision).toBe(timedRole === 'OFFER_ANALYZER' ? 'NO DATA' : 'ACCEPT');
   await new Promise(resolve => realSetTimeout(resolve, 10));
   expect(signal.aborted).toBe(true);
-  expect(global.setTimeout.mock.calls.some(([, ms]) => ms === deadline)).toBe(true);
+  expect(global.setTimeout.mock.calls.some(([, ms]) => matches(ms))).toBe(true);
+});
+
+test.each(['ACCEPT', 'REJECT'])('%s says both rates and counts the displayed wait once', async decision => {
+  const text = completeText.replace('10 min', 'Avg. wait time at pickup: 1 min\n10 min');
+  ruleset.global.time_limit = { max_total_minutes: decision === 'ACCEPT' ? 16 : 15 };
+  const { body } = await analyze({ text });
+  expect(body).toMatchObject({ decision, service: 'economy', pickup_wait_minutes: 1,
+    per_minute: 1.25, per_mile: 3.33, total_minutes: 16, total_miles: 6 });
+  expect(body.voice).toMatch(/dollar twenty-five per minute, three dollars thirty-three per mile/);
+  expect(body.notification).toContain('$1.25 per minute · $3.33 per mile');
+  expect(model.mock.calls.filter(([role]) => role === 'OFFER_ANALYZER')).toHaveLength(decision === 'ACCEPT' ? 1 : 0);
+});
+
+test('recognizes a vision-only Comfort Exclusive card and persists its wait with both rates', async () => {
+  selectedServices = ['comfort'];
+  reply = success({ product: 'Comfort Exclusive', pickup_wait_minutes: 2, total_minutes: 15 });
+  storeExpected = true;
+  const { body } = await analyze({ image: 'ZmFrZQ==' });
+  expect(body).toMatchObject({ service: 'comfort', selection_verified: true,
+    per_minute: 1.18, per_mile: 3.33, total_minutes: 17, pickup_wait_minutes: 2 });
+  await finishBackground();
+  expect(stored[0].parsed_data_json).toMatchObject({ total_minutes: 17, per_minute: 1.18, pickup_wait_minutes: 2 });
+});
+
+test('CarPlay and gallery captures exit silently before either model or storage', async () => {
+  for (const [data, reason_kind] of [
+    [{ image: 'ZmFrZQ==', source: 'carplay' }, 'carplay'],
+    [{ text: 'Add 1 photo\n' + completeText }, 'gallery'],
+    [{ text: 'UberX\n$10.00\nAccept\nUberX\n$20.00\nMatch' }, 'ambiguous_capture'],
+  ]) {
+    const { body } = await analyze(data);
+    expect(body).toMatchObject({ decision: 'NO DATA', speak: false, reason_kind });
+  }
+  expect(model).not.toHaveBeenCalled();
+  expect(transaction).not.toHaveBeenCalled();
+});
+
+test('an unresponsive provider cannot hold, approve or poison the next identical request', async () => {
+  const realSetTimeout = global.setTimeout;
+  jest.spyOn(global, 'setTimeout').mockImplementation((callback, ms, ...args) =>
+    realSetTimeout(callback, ms <= 2700 ? 15 : ms, ...args));
+  let finish;
+  model.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { body } = await analyze({ text: completeText });
+  expect(body).toMatchObject({ decision: 'NO DATA', reason_kind: 'phase1_timeout', timeout_stage: 'model',
+    per_mile: 3.33, per_minute: 1.33 });
+  finish(success());
+  const retry = await analyze({ text: completeText });
+  expect(retry.body.decision).toBe('ACCEPT');
+  expect(retry.body.duplicate).toBeUndefined();
+});
+
+test('stalled rule lookup cannot fall back to anonymous acceptance', async () => {
+  const realSetTimeout = global.setTimeout;
+  jest.spyOn(global, 'setTimeout').mockImplementation((callback, ms, ...args) =>
+    realSetTimeout(callback, ms <= 2700 ? 15 : ms, ...args));
+  rulesDelay = new Promise(() => {});
+  expect((await analyze({ text: completeText })).body).toMatchObject({
+    decision: 'NO DATA', personal_rules_verified: false, timeout_stage: 'rules', reason_kind: 'phase1_timeout',
+  });
+  expect(model).not.toHaveBeenCalled();
+});
+
+test.each(['json', 'multipart'])('selects one phone frame from %s and ignores unbound CarPlay text', async mode => {
+  const { default: sharp } = await import('sharp');
+  const frame = (width, height) => sharp({ create: { width, height, channels: 3, background: 'white' } }).png().toBuffer();
+  const phone = await frame(360, 780);
+  const dash = await frame(720, 360);
+  const data = phone.toString('base64');
+  const stale = 'UberX Share\n$3.75';
+  const { body } = mode === 'json'
+    ? await analyze({ image: [dash.toString('base64'), 'data:image/png;base64,' + data], text: stale })
+    : await request(app).post('/hooks/analyze-offer').set('x-shortcut-token', 'sample-pair')
+      .field('text', stale).attach('image', phone, 'phone.png').attach('image', dash, 'dash.png');
+  expect(body.decision).toBe('ACCEPT');
+  expect(model.mock.calls[0][1].images).toEqual([{ data, mimeType: 'image/png' }]);
+  expect(model.mock.calls[0][1].user).not.toContain(stale);
+  const ambiguous = await analyze({ image: [data, data] });
+  expect(ambiguous.body).toMatchObject({ speak: false, decision: 'NO DATA', reason_kind: 'ambiguous_capture' });
+  expect(model.mock.calls.filter(([role]) => role === 'OFFER_ANALYZER')).toHaveLength(1);
+});
+
+test('previous verdict banner rates do not replace the next offer fare', async () => {
+  const { body } = await analyze({ text: 'REJECT: $0.37 per minute · $0.66 per mile · floor\n' + completeText });
+  expect(body).toMatchObject({ decision: 'ACCEPT', per_minute: 1.33, per_mile: 3.33 });
 });

@@ -85,3 +85,13 @@ describe('createTtlMemo', () => {
     expect(m.get('a')).toBeUndefined();
   });
 });
+
+test('a degraded result releases current joiners without caching or starting a second model call', async () => {
+  const dedup = createRequestDedup();
+  const original = dedup.claim('shared');
+  const waiting = dedup.claim('shared');
+  expect(waiting.hit).toBe(true);
+  original.settle({ decision: 'NO DATA' }, { cache: false });
+  await expect(waiting.promise).resolves.toEqual({ decision: 'NO DATA' });
+  expect(dedup.claim('shared').hit).toBe(false);
+});
